@@ -41,9 +41,11 @@ export const styles = StyleSheet.create({
 
     //Glass Effect
     glassIcon: {
-        padding: 12,
+        padding: 13,
         borderRadius: 100,
-        backgroundColor: 'rgba(0, 0, 0, 0.45)',
+        backgroundColor: 'rgba(12, 12, 18, 0.58)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.14)',
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -64,15 +66,19 @@ export const styles = StyleSheet.create({
         right: 0,
         flexDirection: 'row',
         alignItems: 'center',
-        paddingTop: 20,
+        paddingTop: 18,
         paddingHorizontal: '3%',
-        paddingBottom: 20,
+        paddingBottom: 18,
         zIndex: 100
     },
 
     backButton: {
-        padding: 8,
-        marginRight: 8,
+        padding: 7,
+        marginRight: 10,
+        borderRadius: 20,
+        backgroundColor: 'rgba(12, 12, 18, 0.58)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.14)',
     },
 
     titleContainer: {
@@ -81,23 +87,30 @@ export const styles = StyleSheet.create({
     },
 
     titleText: {
-        color: 'white',
-        fontSize: 18,
-        fontWeight: 500,
+        color: '#FFFFFF',
+        fontSize: 16.5,
+        fontWeight: '700',
+        letterSpacing: -0.2,
+        textShadowColor: 'rgba(0, 0, 0, 0.85)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 6,
     },
 
     topRightControls: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginRight: 10,
-        borderRadius: 25,
-        padding: 5,
-        backgroundColor: 'rgba(0, 0, 0, 0.45)',
+        marginRight: 4,
+        borderRadius: 22,
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+        backgroundColor: 'rgba(12, 12, 18, 0.62)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.12)',
     },
 
     controlButton: {
-        padding: 8,
-        marginLeft: 12,
+        padding: 7,
+        marginLeft: 8,
     },
 
     topControlPill: {
@@ -105,12 +118,12 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 4,
         paddingHorizontal: 10,
-        paddingVertical: 6,
-        marginLeft: 8,
-        borderRadius: 16,
-        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        paddingVertical: 5,
+        marginLeft: 6,
+        borderRadius: 14,
+        backgroundColor: 'rgba(255, 255, 255, 0.10)',
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.2)',
+        borderColor: 'rgba(255, 255, 255, 0.16)',
     },
 
     topControlPillText: {

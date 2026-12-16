@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { ActivityIndicator, Text } from '@/components/Themed';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { GroupedItem, Language, TorrentItem, useTamilMV, useTamilMVTopReleases, cleanTopicTitle } from '@/hooks/useTamilMv';
 import { tmdbService, TmdbDetails } from '@/services/TmdbService';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -86,6 +87,7 @@ const LANG_DISPLAY_MAP: Record<Language, string> = {
 interface SlideItemProps {
     item: CarouselItem;
     languageLabel: string;
+    accentColor: string;
     dimensions: { width: number; height: number; isLandscape: boolean };
     carouselHeight: number;
     onPress: () => void;
@@ -94,6 +96,7 @@ interface SlideItemProps {
 const CarouselSlideItem = ({
     item,
     languageLabel,
+    accentColor,
     dimensions,
     carouselHeight,
     onPress,
@@ -150,13 +153,13 @@ const CarouselSlideItem = ({
             >
                 <LinearGradient
                     colors={[
-                        'rgba(0,0,0,0.3)',
+                        'rgba(8, 8, 10, 0.45)',
                         'transparent',
-                        'rgba(0,0,0,0.5)',
-                        'rgba(0,0,0,0.85)',
-                        '#000000',
+                        'rgba(8, 8, 10, 0.55)',
+                        'rgba(8, 8, 10, 0.92)',
+                        '#08080A',
                     ]}
-                    locations={[0, 0.2, 0.5, 0.8, 1]}
+                    locations={[0, 0.25, 0.52, 0.82, 1]}
                     style={StyleSheet.absoluteFill}
                 />
 
@@ -165,7 +168,7 @@ const CarouselSlideItem = ({
                         styles.slideContent,
                         {
                             paddingHorizontal: dimensions.isLandscape ? 40 : 20,
-                            paddingBottom: dimensions.isLandscape ? 36 : 46,
+                            paddingBottom: dimensions.isLandscape ? 34 : 44,
                         },
                     ]}
                 >
@@ -173,20 +176,32 @@ const CarouselSlideItem = ({
                         {cleanTitle}
                     </Text>
 
-                    {(displayYear || languageLabel) && (
-                        <View style={styles.slideMetaRow}>
-                            {displayYear && (
-                                <View style={styles.slideMetaPill}>
-                                    <Text style={styles.slideMetaText}>{displayYear}</Text>
-                                </View>
-                            )}
-                            {languageLabel && (
-                                <View style={[styles.slideMetaPill, styles.slideLangPill]}>
-                                    <Text style={styles.slideMetaText}>{languageLabel}</Text>
-                                </View>
-                            )}
+                    <View style={styles.slideMetaRow}>
+                        {displayYear && (
+                            <View style={styles.slideMetaPill}>
+                                <Text style={styles.slideMetaText}>{displayYear}</Text>
+                            </View>
+                        )}
+                        {languageLabel && (
+                            <View
+                                style={[
+                                    styles.slideMetaPill,
+                                    {
+                                        backgroundColor: `${accentColor}22`,
+                                        borderColor: `${accentColor}55`,
+                                    },
+                                ]}
+                            >
+                                <Text style={[styles.slideMetaText, { color: accentColor }]}>
+                                    {languageLabel}
+                                </Text>
+                            </View>
+                        )}
+                        <View style={[styles.watchNowPill, { backgroundColor: accentColor }]}>
+                            <Ionicons name="play" size={12} color="#09090B" />
+                            <Text style={styles.watchNowText}>Watch</Text>
                         </View>
-                    )}
+                    </View>
                 </View>
             </ImageBackground>
         </TouchableOpacity>
@@ -441,6 +456,7 @@ export default function PosterCarousel({
         <CarouselSlideItem
             item={item}
             languageLabel={languageLabel}
+            accentColor={theme.primary || '#FFB800'}
             dimensions={dimensions}
             carouselHeight={carouselHeight}
             onPress={() => handleItemPress(item)}
@@ -515,7 +531,7 @@ export default function PosterCarousel({
 const styles = StyleSheet.create({
     container: {
         position: 'relative',
-        backgroundColor: '#0a0a0a',
+        backgroundColor: '#08080A',
     },
     carouselItem: {
         position: 'relative',
@@ -531,30 +547,44 @@ const styles = StyleSheet.create({
         width: '100%',
     },
     slideTitle: {
-        fontSize: 26,
-        fontWeight: '900',
+        fontSize: 27,
+        fontWeight: '800',
         color: '#ffffff',
         textAlign: 'center',
-        letterSpacing: 0.5,
+        letterSpacing: -0.4,
         textShadowColor: 'rgba(0, 0, 0, 0.95)',
         textShadowOffset: { width: 0, height: 2 },
-        textShadowRadius: 10,
-        paddingHorizontal: 20,
+        textShadowRadius: 12,
+        paddingHorizontal: 16,
     },
     slideMetaRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        marginTop: 10,
+        marginTop: 12,
     },
     slideMetaPill: {
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 12,
-        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+        borderRadius: 999,
+        backgroundColor: 'rgba(255, 255, 255, 0.12)',
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.24)',
+        borderColor: 'rgba(255, 255, 255, 0.2)',
+    },
+    watchNowPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 13,
+        paddingVertical: 5,
+        borderRadius: 999,
+    },
+    watchNowText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#09090B',
+        letterSpacing: 0.2,
     },
     slideLangPill: {
         backgroundColor: 'rgba(255, 184, 0, 0.18)',

@@ -392,29 +392,27 @@ export default function HomeScreen() {
       <View>
         <View
           pointerEvents="none"
-          style={[styles.topUserHeader, { paddingTop: Math.max(insets.top, 12) + 4 }]}
+          style={[styles.topUserHeader, { paddingTop: Math.max(insets.top, 12) + 6 }]}
         >
           <LinearGradient
             pointerEvents="none"
-            colors={['rgba(0, 0, 0, 0.92)', 'rgba(0, 0, 0, 0.65)', 'rgba(0, 0, 0, 0.25)', 'transparent']}
+            colors={['rgba(8, 8, 10, 0.92)', 'rgba(8, 8, 10, 0.58)', 'rgba(8, 8, 10, 0.18)', 'transparent']}
             locations={[0, 0.45, 0.78, 1]}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.topHeaderLeftCol}>
-            <Image
-              source={require('@/assets/images/vplex_logo_light_text.png')}
-              style={styles.topLeftLogo}
-              resizeMode="contain"
-            />
-            {Boolean(userProfile.username) && (
-              <View style={styles.topGreetingRow}>
-                <View style={[styles.topGreetingDot, { backgroundColor: theme.primary }]} />
-                <Text style={styles.topUserGreeting} numberOfLines={1}>
-                  Hello, <Text style={styles.topUserNameBold}>{userProfile.username}</Text>
-                </Text>
-              </View>
-            )}
-          </View>
+          <Image
+            source={require('@/assets/images/vplex_logo_light_text.png')}
+            style={styles.topLeftLogo}
+            resizeMode="contain"
+          />
+          {Boolean(userProfile.username) && (
+            <View style={styles.topGreetingPill}>
+              <View style={[styles.topGreetingDot, { backgroundColor: theme.primary }]} />
+              <Text style={styles.topUserGreeting} numberOfLines={1}>
+                {userProfile.username}
+              </Text>
+            </View>
+          )}
         </View>
 
         {(tamilmvEnabled || addonCarouselGroups.length > 0) && (
@@ -664,43 +662,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     paddingHorizontal: 18,
-    paddingBottom: 28,
+    paddingBottom: 26,
     backgroundColor: 'transparent',
   },
-  topHeaderLeftCol: {
-    flex: 1,
-    alignItems: 'flex-start',
-    gap: 4,
-  },
   topLeftLogo: {
-    width: 84,
+    width: 88,
     height: 28,
   },
-  topGreetingRow: {
+  topGreetingPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingLeft: 2,
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18, 18, 26, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   topGreetingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   topUserGreeting: {
-    fontSize: 13.5,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.78)',
-    lineHeight: 18,
-    textShadowColor: 'rgba(0, 0, 0, 0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
-  topUserNameBold: {
-    fontSize: 14.5,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: 0.1,
+    maxWidth: 140,
   },
   topUserAvatarImg: {
     width: 42,

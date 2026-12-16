@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { TorrentItem, GroupedItem, Language, Category } from '@/hooks/useTamilMv';
 import { tmdbService } from '@/services/TmdbService';
 import { storageService } from '@/utils/StorageService';
+import { useTheme } from '@/contexts/ThemeContext';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -347,6 +348,7 @@ const PosterList = ({
   showYear = false,
   onSeeAll,
 }: PosterListProps) => {
+  const { theme } = useTheme();
   const { width, height } = useWindowDimensions();
   const shortSide = Math.min(width, height);
   const isPortrait = height >= width;
@@ -452,11 +454,14 @@ const PosterList = ({
   return (
     <RNView style={styles.container}>
       <RNView style={styles.header}>
-        <Text style={styles.title}>{title}</Text>
+        <RNView style={styles.headerTitleRow}>
+          <RNView style={[styles.sectionAccentBar, { backgroundColor: theme.primary }]} />
+          <Text style={styles.title}>{title}</Text>
+        </RNView>
         {!hideSeeAll && (
           <Pressable onPress={handleSeeAllPress} style={styles.seeAllButton}>
             <Text style={styles.seeAllText}>See All</Text>
-            <Ionicons name="chevron-forward" size={16} color="#8E8E93" style={styles.chevronIcon} />
+            <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.75)" style={styles.chevronIcon} />
           </Pressable>
         )}
       </RNView>
@@ -482,34 +487,48 @@ const PosterList = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingTop: 10,
-    marginBottom: 20,
-    marginHorizontal: 15
+    paddingTop: 8,
+    marginBottom: 22,
+    marginHorizontal: 16,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 5,
+    paddingHorizontal: 2,
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
+  },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionAccentBar: {
+    width: 3.5,
+    height: 17,
+    borderRadius: 2,
   },
   title: {
-    fontSize: 18,
-    fontWeight: '500',
-    letterSpacing: 0.2,
+    fontSize: 18.5,
+    fontWeight: '700',
+    letterSpacing: -0.3,
     color: '#ffffff',
   },
   seeAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   seeAllText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#cccccc',
-    letterSpacing: -0.1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.8)',
+    letterSpacing: 0.1,
   },
   chevronIcon: {
     marginLeft: 2,
@@ -518,34 +537,37 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   posterPressed: {
-    opacity: 0.7,
+    opacity: 0.78,
+    transform: [{ scale: 0.98 }],
   },
   posterImage: {
-    borderRadius: 6,
-    backgroundColor: '#101010',
+    borderRadius: 12,
+    backgroundColor: '#14141C',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
     overflow: 'hidden',
   },
   posterTitle: {
-    marginTop: 10,
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#ffffff',
+    marginTop: 8,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#F3F4F6',
     letterSpacing: -0.2,
-    lineHeight: 20,
+    lineHeight: 18,
   },
   posterYear: {
-    marginTop: 4,
-    fontSize: 12,
-    color: '#8E8E93',
+    marginTop: 3,
+    fontSize: 11.5,
+    color: 'rgba(255, 255, 255, 0.5)',
     fontWeight: '500',
-    letterSpacing: -0.1,
   },
   skeletonPoster: {
-    backgroundColor: '#101010',
+    backgroundColor: '#14141C',
+    borderRadius: 12,
   },
   skeletonText: {
-    height: 14,
-    backgroundColor: '#101010',
+    height: 13,
+    backgroundColor: '#14141C',
     borderRadius: 6,
   },
   bookmarkBadge: {

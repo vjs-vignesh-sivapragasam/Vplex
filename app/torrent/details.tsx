@@ -1570,8 +1570,8 @@ const TorrentDetails = () => {
           )}
 
           <LinearGradient
-            colors={['rgba(0,0,0,0.45)', 'transparent', 'rgba(0,0,0,0.85)', '#000000']}
-            locations={[0, 0.4, 0.8, 1]}
+            colors={['rgba(8, 8, 10, 0.48)', 'transparent', 'rgba(8, 8, 10, 0.85)', '#08080A']}
+            locations={[0, 0.42, 0.8, 1]}
             style={StyleSheet.absoluteFill}
             pointerEvents="none"
           />
@@ -1724,19 +1724,20 @@ const TorrentDetails = () => {
           <TouchableOpacity
             style={[
               styles.watchNowBtn,
+              { backgroundColor: theme.primary || '#FFFFFF' },
               (isRetrievingInfo || Boolean(loadingItem) || isStartingPlay) && { opacity: 0.65 },
             ]}
             onPress={() => handleWatchNow()}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             disabled={isRetrievingInfo || Boolean(loadingItem) || isStartingPlay}
           >
             {isRetrievingInfo || loadingItem || isStartingPlay ? (
-              <ActivityIndicator size="small" color="#000000" style={{ marginRight: 8 }} />
+              <ActivityIndicator size="small" color="#09090B" style={{ marginRight: 8 }} />
             ) : (
-              <Ionicons name="play" size={20} color="#000000" style={{ marginRight: 8 }} />
+              <Ionicons name="play" size={19} color="#09090B" style={{ marginRight: 8 }} />
             )}
             <Text style={styles.watchNowBtnText}>
-              {isRetrievingInfo ? 'Loading...' : loadingItem || isStartingPlay ? 'Starting...' : 'Play'}
+              {isRetrievingInfo ? 'Loading...' : loadingItem || isStartingPlay ? 'Starting...' : 'Play Now'}
             </Text>
           </TouchableOpacity>
 
@@ -2627,14 +2628,14 @@ const TorrentDetails = () => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000000' },
+  container: { flex: 1, backgroundColor: '#08080A' },
   contentContainer: { paddingBottom: 30 },
 
   /* Backdrop Banner */
   backdropWrap: {
     width: '100%',
-    height: 380,
-    backgroundColor: '#000000',
+    height: 360,
+    backgroundColor: '#08080A',
     position: 'relative',
   },
   backdropImage: {
@@ -2644,10 +2645,12 @@ const styles = StyleSheet.create({
   backButton: {
     position: 'absolute',
     left: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(12, 12, 18, 0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 99,
@@ -2696,13 +2699,12 @@ const styles = StyleSheet.create({
       android: 'sans-serif-black',
       default: 'sans-serif-black',
     }),
-    fontSize: 32,
-    fontWeight: '900',
+    fontSize: 28,
+    fontWeight: '800',
     color: '#ffffff',
     textAlign: 'center',
-    letterSpacing: 1.2,
-    lineHeight: 38,
-    textTransform: 'uppercase',
+    letterSpacing: -0.4,
+    lineHeight: 34,
   },
 
   /* Action Row (Trailer on Left, Watch Now in Center, Download on Right) */
@@ -2718,11 +2720,11 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     flexShrink: 0,
   },
   circularActionBtnActive: {
@@ -2744,16 +2746,16 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 25,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 6,
   },
   watchNowBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#000000',
-    letterSpacing: 0.2,
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: '#09090B',
+    letterSpacing: 0.1,
   },
 
   /* Overview Paragraph */
@@ -2806,14 +2808,14 @@ const styles = StyleSheet.create({
   trailerCard: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: 14,
+    borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#1c1c1e',
+    backgroundColor: '#13131A',
     marginBottom: 8,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   trailerThumbnail: {
     position: 'absolute',
@@ -2912,8 +2914,10 @@ const styles = StyleSheet.create({
 
   /* Torrent list */
   torrentList: {
-    backgroundColor: '#1c1c1e',
+    backgroundColor: '#13131A',
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     overflow: 'hidden',
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 10 },
