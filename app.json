@@ -94,13 +94,16 @@
             "compileSdkVersion": 37,
             "targetSdkVersion": 35,
             "ndkVersion": "27.0.12077973",
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": true,
+            "extraProguardRules": "-keep class com.janeasystems.rn_nodejs_mobile.** { *; }\n-keep class org.videolan.libvlc.** { *; }\n-keep class com.vijayyuvi.vstreamonline.vlc.** { *; }",
             "packagingOptions": {
               "pickFirst": []
             },
             "extraMavenRepos": [],
             "abiFilters": [
-              "arm64-v8a",
-              "armeabi-v7a"
+              "arm64-v8a"
             ]
           }
         }

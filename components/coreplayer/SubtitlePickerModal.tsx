@@ -6,6 +6,7 @@ import {
   Text,
   TouchableOpacity,
   TouchableWithoutFeedback,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -49,6 +50,8 @@ export const SubtitlePickerModal: React.FC<SubtitlePickerModalProps> = ({
   onClose,
 }) => {
   const { theme } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
   const accentColor = theme.primary || '#FFB800';
 
   const items = useMemo(() => {
@@ -84,13 +87,19 @@ export const SubtitlePickerModal: React.FC<SubtitlePickerModalProps> = ({
       visible={visible}
       transparent
       animationType="fade"
+      statusBarTranslucent
       supportedOrientations={['portrait', 'landscape']}
       onRequestClose={onClose}
     >
       <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.backdrop}>
+        <View style={[styles.backdrop, isLandscape && styles.backdropLandscape]}>
           <TouchableWithoutFeedback>
-            <View style={styles.sheet}>
+            <View
+              style={[
+                styles.sheet,
+                isLandscape && styles.sheetLandscape,
+              ]}
+            >
               <View style={styles.header}>
                 <View style={styles.headerLeft}>
                   <MaterialIcons name="closed-caption" size={20} color={accentColor} />
@@ -104,18 +113,23 @@ export const SubtitlePickerModal: React.FC<SubtitlePickerModalProps> = ({
               <FlatList
                 data={items}
                 keyExtractor={(item, idx) => `sub-${item.trackId}-${idx}`}
+                style={styles.list}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.listContent}
                 renderItem={({ item }) => {
                   const isSelected = item.trackId === selectedTrackId;
                   return (
                     <TouchableOpacity
+                      activeOpacity={0.75}
                       style={[
                         styles.row,
-                        isSelected && {
-                          backgroundColor: `${accentColor}1F`,
-                          borderColor: `${accentColor}73`,
-                        },
+                        isSelected && [
+                          styles.rowSelected,
+                          {
+                            backgroundColor: `${accentColor}1A`,
+                            borderColor: `${accentColor}88`,
+                          },
+                        ],
                       ]}
                       onPress={() => {
                         onSelectTrack(item.trackId);
@@ -123,24 +137,51 @@ export const SubtitlePickerModal: React.FC<SubtitlePickerModalProps> = ({
                       }}
                     >
                       <View style={styles.rowLeft}>
+                        <View
+                          style={[
+                            styles.radioOuter,
+                            isSelected && { borderColor: accentColor, backgroundColor: `${accentColor}22` },
+                          ]}
+                        >
+                          {isSelected && (
+                            <View style={[styles.radioInner, { backgroundColor: accentColor }]} />
+                          )}
+                        </View>
                         <Text
                           style={[
                             styles.trackText,
-                            isSelected && { color: accentColor, fontWeight: '700' },
+                            isSelected && { color: '#FFFFFF', fontWeight: '700' },
                           ]}
                           numberOfLines={1}
                         >
                           {item.displayName}
                         </Text>
                         {Boolean(item.langCode) && (
-                          <View style={styles.langChip}>
-                            <Text style={styles.langChipText}>{item.langCode}</Text>
+                          <View
+                            style={[
+                              styles.langChip,
+                              isSelected && {
+                                backgroundColor: `${accentColor}2B`,
+                                borderColor: `${accentColor}66`,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.langChipText,
+                                isSelected && { color: accentColor },
+                              ]}
+                            >
+                              {item.langCode}
+                            </Text>
                           </View>
                         )}
                       </View>
-                      {isSelected && (
-                        <Ionicons name="checkmark-circle" size={18} color={accentColor} />
-                      )}
+                      {isSelected ? (
+                        <View style={[styles.activeBadge, { backgroundColor: `${accentColor}26` }]}>
+                          <Ionicons name="checkmark" size={14} color={accentColor} />
+                        </View>
+                      ) : null}
                     </TouchableOpacity>
                   );
                 }}
@@ -224,20 +265,32 @@ export const SubtitlePickerModal: React.FC<SubtitlePickerModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
+  backdropLandscape: {
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+  },
   sheet: {
     width: '100%',
     maxWidth: 400,
-    maxHeight: '80%',
+    maxHeight: '82%',
     backgroundColor: '#141418',
     borderRadius: 18,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
     overflow: 'hidden',
+  },
+  sheetLandscape: {
+    maxWidth: 460,
+    maxHeight: '92%',
+  },
+  list: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   header: {
     flexDirection: 'row',
@@ -275,21 +328,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingVertical: 11,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  rowSelected: {
+    borderWidth: 1.25,
   },
   rowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     flex: 1,
     marginRight: 8,
   },
+  radioOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioInner: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  activeBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   trackText: {
-    color: '#FFFFFF',
+    color: 'rgba(255, 255, 255, 0.88)',
     fontSize: 14,
     fontWeight: '500',
     flexShrink: 1,
@@ -298,7 +375,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   langChipText: {
     color: 'rgba(255, 255, 255, 0.78)',
@@ -322,12 +401,15 @@ const styles = StyleSheet.create({
   },
   chipRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 6,
   },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,

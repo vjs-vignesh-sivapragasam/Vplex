@@ -91,7 +91,7 @@ function schedulePersistGlobalPosterCache() {
 class PosterFetchQueue {
   private queue: (() => Promise<void>)[] = [];
   private activeCount = 0;
-  private maxConcurrent = 4;
+  private maxConcurrent = 5;
 
   enqueue(fn: () => Promise<void>) {
     this.queue.push(fn);
@@ -137,10 +137,16 @@ const PosterItem = React.memo(({
     return `${(item.name || '').toLowerCase().trim()}_${item.year || ''}_${item.type}`;
   }, [item.name, item.year, item.type]);
 
+  const isBlockedForumPoster = useMemo(() => {
+    if (!item.poster) return false;
+    return /tamilmv/i.test(item.poster);
+  }, [item.poster]);
+
   const [posterUri, setPosterUri] = useState<string | null>(() => {
     const cached = globalPosterCache.get(titleKey);
     if (cached) return cached;
-    return item.poster || null;
+    if (item.poster && !/tamilmv/i.test(item.poster)) return item.poster;
+    return null;
   });
 
   // Reset image error state when item or resolved poster changes
@@ -157,7 +163,7 @@ const PosterItem = React.memo(({
       return;
     }
 
-    if (item.poster) {
+    if (item.poster && !isBlockedForumPoster) {
       setPosterUri(item.poster);
       return;
     }
@@ -239,7 +245,7 @@ const PosterItem = React.memo(({
     });
   };
 
-  const activePoster = posterUri || item.poster;
+  const activePoster = posterUri || (isBlockedForumPoster ? null : item.poster);
 
   return (
     <Pressable
@@ -261,6 +267,7 @@ const PosterItem = React.memo(({
                 : { uri: activePoster }
             }
             onError={handleImageError}
+            fadeDuration={150}
             style={[styles.posterImage, { width: posterWidth, height: posterHeight }]}
             resizeMode="cover"
           />

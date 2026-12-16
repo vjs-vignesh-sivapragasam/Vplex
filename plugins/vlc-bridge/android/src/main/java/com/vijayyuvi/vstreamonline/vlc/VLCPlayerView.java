@@ -4,6 +4,9 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.Nullable;
@@ -72,6 +75,7 @@ public class VLCPlayerView extends FrameLayout {
         try {
             mediaPlayer.attachViews(videoLayout, null, true, false);
             viewsAttached = true;
+            ensureSubtitleSurfaceOnTop();
             applyResizeMode();
         } catch (Throwable e) {
             e.printStackTrace();
@@ -141,6 +145,11 @@ public class VLCPlayerView extends FrameLayout {
 
                 case MediaPlayer.Event.EndReached:
                     emitEnd();
+                    break;
+
+                case MediaPlayer.Event.ESAdded:
+                case MediaPlayer.Event.ESDeleted:
+                    emitAudioAndTextTracks();
                     break;
 
                 case MediaPlayer.Event.EncounteredError:
@@ -271,9 +280,39 @@ public class VLCPlayerView extends FrameLayout {
                 } else { // "contain" or default
                     mediaPlayer.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT);
                 }
+                forceVideoRelayout();
+                if (videoLayout != null) {
+                    videoLayout.post(this::forceVideoRelayout);
+                }
             } catch (Throwable ignored) {
             }
         });
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && h > 0 && (w != oldw || h != oldh)) {
+            applyResizeMode();
+        }
+    }
+
+    private void forceVideoRelayout() {
+        if (videoLayout == null) return;
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        videoLayout.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
+        );
+        videoLayout.layout(0, 0, w, h);
+    }
+
+    @Override
+    public void requestLayout() {
+        super.requestLayout();
+        post(this::forceVideoRelayout);
     }
 
     public void seekTo(double seconds) {
@@ -305,21 +344,52 @@ public class VLCPlayerView extends FrameLayout {
     }
 
     public void selectTextTrack(int trackId) {
-        if (!isReleased && mediaPlayer != null) {
+        if (isReleased || mediaPlayer == null) return;
+        mainHandler.post(() -> {
+            if (isReleased || mediaPlayer == null) return;
             try {
                 mediaPlayer.setSpuTrack(trackId);
+                ensureSubtitleSurfaceOnTop();
+                forceVideoRelayout();
                 emitAudioAndTextTracks();
             } catch (Throwable ignored) {
             }
-        }
+        });
     }
 
     public void disableTextTrack() {
-        if (!isReleased && mediaPlayer != null) {
+        if (isReleased || mediaPlayer == null) return;
+        mainHandler.post(() -> {
+            if (isReleased || mediaPlayer == null) return;
             try {
                 mediaPlayer.setSpuTrack(-1);
                 emitAudioAndTextTracks();
             } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void ensureSubtitleSurfaceOnTop() {
+        if (videoLayout == null) return;
+        try {
+            ArrayList<SurfaceView> surfaces = new ArrayList<>();
+            collectSurfaceViews(videoLayout, surfaces);
+            if (surfaces.size() >= 2) {
+                SurfaceView subtitleSurface = surfaces.get(1);
+                subtitleSurface.setZOrderMediaOverlay(true);
+                subtitleSurface.bringToFront();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void collectSurfaceViews(View view, ArrayList<SurfaceView> out) {
+        if (view instanceof SurfaceView) {
+            out.add((SurfaceView) view);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectSurfaceViews(vg.getChildAt(i), out);
             }
         }
     }

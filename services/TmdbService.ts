@@ -166,10 +166,22 @@ const TMDB_POSTER_DISK_CACHE_KEY = 'vstream_tmdb_posters_disk_v1';
 class TmdbService {
   private inMemoryCache = new Map<string, TmdbDetails>();
   private posterCache = new Map<string, string | null>();
+  private inFlightPosters = new Map<string, Promise<string | null>>();
+  private negativePosterCache = new Map<string, number>();
   private savePosterTimer: NodeJS.Timeout | null = null;
 
   constructor() {
     this.loadPersistedPosters();
+  }
+
+  private async fetchWithTimeout(url: string, timeoutMs = 5000): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private loadPersistedPosters(): void {
@@ -237,60 +249,82 @@ class TmdbService {
       }
     }
 
-    try {
-      const apiKey = this.getApiKey();
-      const preferredLang = detectLanguageCode(rawTitle);
-      const isSeries = passedType === 'series';
-      const baseEndpoint = isSeries
-        ? `${TMDB_BASE_URL}/search/tv?api_key=${apiKey}&query=${encodeURIComponent(query)}`
-        : `${TMDB_BASE_URL}/search/movie?api_key=${apiKey}&query=${encodeURIComponent(query)}`;
-      const yearParam = searchYear
-        ? isSeries
-          ? `&first_air_date_year=${searchYear}`
-          : `&primary_release_year=${searchYear}`
-        : '';
+    const negExpiry = this.negativePosterCache.get(cacheKey);
+    if (negExpiry && Date.now() < negExpiry) {
+      return null;
+    }
 
-      let res = await fetch(`${baseEndpoint}${yearParam}`);
-      let best: any = null;
-      if (res.ok) {
-        const data = await res.json();
-        best = this.findBestMatch(data.results, query, searchYear, preferredLang);
-      }
+    const existingFlight = this.inFlightPosters.get(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
 
-      // Retry without year filter if year-constrained search returned no poster
-      if (!best?.poster_path && yearParam) {
-        res = await fetch(baseEndpoint);
+    const task = (async (): Promise<string | null> => {
+      try {
+        const apiKey = this.getApiKey();
+        const preferredLang = detectLanguageCode(rawTitle);
+        const isSeries = passedType === 'series';
+        const baseEndpoint = isSeries
+          ? `${TMDB_BASE_URL}/search/tv?api_key=${apiKey}&query=${encodeURIComponent(query)}`
+          : `${TMDB_BASE_URL}/search/movie?api_key=${apiKey}&query=${encodeURIComponent(query)}`;
+        const yearParam = searchYear
+          ? isSeries
+            ? `&first_air_date_year=${searchYear}`
+            : `&primary_release_year=${searchYear}`
+          : '';
+
+        let res = await this.fetchWithTimeout(`${baseEndpoint}${yearParam}`, 4500);
+        let best: any = null;
         if (res.ok) {
           const data = await res.json();
           best = this.findBestMatch(data.results, query, searchYear, preferredLang);
         }
-      }
 
-      // Fallback to multi-search if typed search returned no poster
-      if (!best?.poster_path) {
-        const multiRes = await fetch(
-          `${TMDB_BASE_URL}/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}`
-        );
-        if (multiRes.ok) {
-          const multiData = await multiRes.json();
-          const filtered = (multiData.results || []).filter(
-            (r: any) => (r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path
-          );
-          best = this.findBestMatch(filtered, query, searchYear, preferredLang);
+        // Retry without year filter if year-constrained search returned no poster
+        if (!best?.poster_path && yearParam) {
+          res = await this.fetchWithTimeout(baseEndpoint, 4500);
+          if (res.ok) {
+            const data = await res.json();
+            best = this.findBestMatch(data.results, query, searchYear, preferredLang);
+          }
         }
-      }
 
-      if (best?.poster_path) {
-        const posterUrl = `${TMDB_IMAGE_BASE}/w342${best.poster_path}`;
-        this.posterCache.set(cacheKey, posterUrl);
-        this.persistPostersDebounced();
-        return posterUrl;
-      }
+        // Fallback to multi-search if typed search returned no poster
+        if (!best?.poster_path) {
+          const multiRes = await this.fetchWithTimeout(
+            `${TMDB_BASE_URL}/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}`,
+            4500
+          );
+          if (multiRes.ok) {
+            const multiData = await multiRes.json();
+            const filtered = (multiData.results || []).filter(
+              (r: any) => (r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path
+            );
+            best = this.findBestMatch(filtered, query, searchYear, preferredLang);
+          }
+        }
 
-      return null;
-    } catch {
-      return null;
-    }
+        if (best?.poster_path) {
+          const posterUrl = `${TMDB_IMAGE_BASE}/w342${best.poster_path}`;
+          this.posterCache.set(cacheKey, posterUrl);
+          this.negativePosterCache.delete(cacheKey);
+          this.persistPostersDebounced();
+          return posterUrl;
+        }
+
+        this.negativePosterCache.set(cacheKey, Date.now() + 2 * 60 * 1000);
+        return null;
+      } catch {
+        // Short negative cache on network timeout/error so scrolling doesn't hammer slow mobile data
+        this.negativePosterCache.set(cacheKey, Date.now() + 30 * 1000);
+        return null;
+      } finally {
+        this.inFlightPosters.delete(cacheKey);
+      }
+    })();
+
+    this.inFlightPosters.set(cacheKey, task);
+    return task;
   }
 
   private scoreCandidate(
@@ -431,7 +465,7 @@ class TmdbService {
             searchYear ? `&primary_release_year=${searchYear}` : ''
           }`;
 
-      const res = await fetch(searchEndpoint);
+      const res = await this.fetchWithTimeout(searchEndpoint, 6000);
       if (res.ok) {
         const data = await res.json();
         const best = this.findBestMatch(data.results, query, searchYear, preferredLang);
@@ -446,7 +480,7 @@ class TmdbService {
         const fallbackEndpoint = isSeries
           ? `${TMDB_BASE_URL}/search/tv?api_key=${apiKey}&query=${encodeURIComponent(query)}`
           : `${TMDB_BASE_URL}/search/movie?api_key=${apiKey}&query=${encodeURIComponent(query)}`;
-        const fbRes = await fetch(fallbackEndpoint);
+        const fbRes = await this.fetchWithTimeout(fallbackEndpoint, 6000);
         if (fbRes.ok) {
           const fbData = await fbRes.json();
           const best = this.findBestMatch(fbData.results, query, undefined, preferredLang);
@@ -460,7 +494,7 @@ class TmdbService {
       // If still no result, try multi search
       if (!matchedId) {
         const multiEndpoint = `${TMDB_BASE_URL}/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}`;
-        const mRes = await fetch(multiEndpoint);
+        const mRes = await this.fetchWithTimeout(multiEndpoint, 6000);
         if (mRes.ok) {
           const mData = await mRes.json();
           const valid = mData.results?.filter(
@@ -480,7 +514,7 @@ class TmdbService {
 
       // 2. Fetch full details with append_to_response=credits,videos,recommendations,similar
       const detailEndpoint = `${TMDB_BASE_URL}/${matchedMediaType}/${matchedId}?api_key=${apiKey}&append_to_response=credits,videos,recommendations,similar,release_dates,content_ratings,external_ids`;
-      const detailRes = await fetch(detailEndpoint);
+      const detailRes = await this.fetchWithTimeout(detailEndpoint, 6000);
       if (!detailRes.ok) {
         return null;
       }
@@ -566,7 +600,7 @@ class TmdbService {
       if (recommended.length < 12 && genreIds) {
         try {
           const discUrl = `${TMDB_BASE_URL}/discover/${matchedMediaType}?api_key=${apiKey}&with_original_language=${movieLang}&with_genres=${genreIds}&sort_by=popularity.desc&without_movie_ids=${matchedId}&page=1`;
-          const discRes = await fetch(discUrl);
+          const discRes = await this.fetchWithTimeout(discUrl, 5000);
           if (discRes.ok) {
             const discData = await discRes.json();
             (discData.results || []).forEach((r: any) => addItem(recommended, r));
@@ -578,7 +612,7 @@ class TmdbService {
       if (recommended.length < 12 && leadCastIds) {
         try {
           const castUrl = `${TMDB_BASE_URL}/discover/${matchedMediaType}?api_key=${apiKey}&with_original_language=${movieLang}&with_people=${leadCastIds}&sort_by=popularity.desc&without_movie_ids=${matchedId}`;
-          const castRes = await fetch(castUrl);
+          const castRes = await this.fetchWithTimeout(castUrl, 5000);
           if (castRes.ok) {
             const castData = await castRes.json();
             (castData.results || []).forEach((r: any) => addItem(recommended, r));
@@ -590,7 +624,7 @@ class TmdbService {
       if (similar.length < 12 && genreIds) {
         try {
           const simDiscUrl = `${TMDB_BASE_URL}/discover/${matchedMediaType}?api_key=${apiKey}&with_original_language=${movieLang}&with_genres=${genreIds}&sort_by=vote_count.desc&without_movie_ids=${matchedId}&page=1`;
-          const simRes = await fetch(simDiscUrl);
+          const simRes = await this.fetchWithTimeout(simDiscUrl, 5000);
           if (simRes.ok) {
             const simData = await simRes.json();
             (simData.results || []).forEach((s: any) => addItem(similar, s));
@@ -602,7 +636,7 @@ class TmdbService {
       if (recommended.length < 8) {
         try {
           const popUrl = `${TMDB_BASE_URL}/discover/${matchedMediaType}?api_key=${apiKey}&with_original_language=${movieLang}&sort_by=popularity.desc&without_movie_ids=${matchedId}`;
-          const popRes = await fetch(popUrl);
+          const popRes = await this.fetchWithTimeout(popUrl, 5000);
           if (popRes.ok) {
             const popData = await popRes.json();
             (popData.results || []).forEach((r: any) => addItem(recommended, r));
@@ -612,7 +646,7 @@ class TmdbService {
       if (similar.length < 8) {
         try {
           const popSimUrl = `${TMDB_BASE_URL}/discover/${matchedMediaType}?api_key=${apiKey}&with_original_language=${movieLang}&sort_by=vote_average.desc&vote_count.gte=10&without_movie_ids=${matchedId}`;
-          const popSimRes = await fetch(popSimUrl);
+          const popSimRes = await this.fetchWithTimeout(popSimUrl, 5000);
           if (popSimRes.ok) {
             const popSimData = await popSimRes.json();
             (popSimData.results || []).forEach((s: any) => addItem(similar, s));
@@ -758,7 +792,7 @@ class TmdbService {
         ...queryParams,
       });
       const url = `${TMDB_BASE_URL}/discover/${mediaType}?${params.toString()}`;
-      const res = await fetch(url);
+      const res = await this.fetchWithTimeout(url, 6000);
       if (!res.ok) return { items: [], totalPages: 1 };
       const data = await res.json();
       const items: TmdbMovieItem[] = (data.results || []).map((item: any) => {
@@ -826,7 +860,7 @@ class TmdbService {
     const apiKey = this.getApiKey();
     try {
       const url = `${TMDB_BASE_URL}/tv/${tvId}/season/${seasonNumber}?api_key=${apiKey}&language=en-US`;
-      const res = await fetch(url);
+      const res = await this.fetchWithTimeout(url, 6000);
       if (!res.ok) return [];
       const data = await res.json();
       return (data.episodes || []).map((ep: any) => ({

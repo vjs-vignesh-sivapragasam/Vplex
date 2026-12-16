@@ -101,6 +101,10 @@ const CarouselSlideItem = ({
     const [backdropUri, setBackdropUri] = useState<string>(item.posterUrl);
 
     useEffect(() => {
+        if (item.posterUrl && item.posterUrl.includes('image.tmdb.org')) {
+            setBackdropUri(item.posterUrl);
+            return;
+        }
         let isMounted = true;
         const year = item.publishDate ? new Date(item.publishDate).getFullYear().toString() : undefined;
         tmdbService
@@ -114,7 +118,7 @@ const CarouselSlideItem = ({
         return () => {
             isMounted = false;
         };
-    }, [item.title, item.publishDate, item.type]);
+    }, [item.posterUrl, item.title, item.publishDate, item.type]);
 
     const cleanTitle = useMemo(() => {
         const parsed = cleanTopicTitle(item.title).name;

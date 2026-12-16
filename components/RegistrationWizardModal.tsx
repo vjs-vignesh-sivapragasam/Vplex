@@ -199,6 +199,7 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [successDone, setSuccessDone] = useState(false);
   const successDoneRef = useRef(false);
+  const registeringRef = useRef(false);
 
   // Ambient floating animations
   const floatY = useSharedValue(0);
@@ -253,7 +254,7 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
     });
 
     const unsub = subscriptionService.subscribe(() => {
-      if (mounted && !successDoneRef.current) {
+      if (mounted && !successDoneRef.current && !registeringRef.current) {
         setRegistered(subscriptionService.isDeviceRegistered());
       }
     });
@@ -375,12 +376,14 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
 
     setErrorText(null);
     setSubmitting(true);
+    registeringRef.current = true;
     triggerHaptic('medium');
 
     const res = await subscriptionService.registerDeviceWithUser(cleanUser, cleanEmail);
     setSubmitting(false);
 
     if (!res.ok) {
+      registeringRef.current = false;
       setErrorText(res.error || 'Registration failed. Please try again.');
       triggerHaptic('error');
       return;
@@ -388,11 +391,13 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
 
     triggerHaptic('success');
     successDoneRef.current = true;
+    registeringRef.current = false;
     setSuccessDone(true);
   }, [username, email, triggerHaptic]);
 
   const handleFinishWelcome = useCallback(() => {
     triggerHaptic('light');
+    successDoneRef.current = false;
     setRegistered(true);
   }, [triggerHaptic]);
 
@@ -480,10 +485,14 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
           <View style={styles.contentStage} {...panResponder.panHandlers}>
             <ScrollView
               style={styles.contentScroll}
-              contentContainerStyle={styles.contentScrollInner}
+              contentContainerStyle={[
+                styles.contentScrollInner,
+                successDone && { flexGrow: 1, justifyContent: 'center', paddingVertical: 8 },
+              ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               bounces={false}
+              scrollEnabled={!successDone}
             >
             {successDone ? (
               <Animated.View
@@ -495,7 +504,7 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
                   <Animated.View
                     style={[
                       styles.pulseOuterRing,
-                      { width: 132, height: 132, borderRadius: 66, borderColor: `${activeAccent}30` },
+                      { width: 104, height: 104, borderRadius: 52, borderColor: `${activeAccent}30` },
                       pulseRingStyle,
                     ]}
                   />
@@ -503,9 +512,9 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
                     style={[
                       styles.pulseInnerRing,
                       {
-                        width: 108,
-                        height: 108,
-                        borderRadius: 54,
+                        width: 86,
+                        height: 86,
+                        borderRadius: 43,
                         borderColor: `${activeAccent}55`,
                         backgroundColor: `${activeAccent}14`,
                       },
@@ -523,18 +532,18 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
                       />
                     </LinearGradient>
                     <View style={styles.welcomeVerifiedBadge}>
-                      <Ionicons name="checkmark" size={14} color="#09090B" />
+                      <Ionicons name="checkmark" size={12} color="#09090B" />
                     </View>
                   </Animated.View>
 
-                  <View style={[styles.orbitBadge, { top: 4, right: 8, borderColor: '#34D39955' }]}>
-                    <Ionicons name="sparkles" size={14} color="#34D399" />
+                  <View style={[styles.orbitBadge, { top: 2, right: 6, borderColor: '#34D39955' }]}>
+                    <Ionicons name="sparkles" size={13} color="#34D399" />
                   </View>
-                  <View style={[styles.orbitBadge, { bottom: 10, left: 6, borderColor: `${activeAccent}55` }]}>
-                    <Ionicons name="film" size={14} color={activeAccent} />
+                  <View style={[styles.orbitBadge, { bottom: 6, left: 4, borderColor: `${activeAccent}55` }]}>
+                    <Ionicons name="film" size={13} color={activeAccent} />
                   </View>
-                  <View style={[styles.orbitBadge, { top: 18, left: 2, borderColor: '#38BDF855' }]}>
-                    <Ionicons name="play-circle" size={14} color="#38BDF8" />
+                  <View style={[styles.orbitBadge, { top: 14, left: 0, borderColor: '#38BDF855' }]}>
+                    <Ionicons name="play-circle" size={13} color="#38BDF8" />
                   </View>
                 </View>
 
@@ -639,8 +648,8 @@ export function RegistrationWizardModal({ ready = true }: { ready?: boolean }) {
                       end={{ x: 1, y: 0 }}
                       style={styles.primaryBtn}
                     >
-                      <Ionicons name="play" size={18} color="#09090B" />
-                      <Text style={styles.primaryBtnText}>Start Streaming</Text>
+                      <Ionicons name="home-outline" size={18} color="#09090B" />
+                      <Text style={styles.primaryBtnText}>Go Home</Text>
                       <Ionicons name="arrow-forward" size={18} color="#09090B" />
                     </LinearGradient>
                   </Pressable>
@@ -1332,16 +1341,16 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   welcomeHeroStage: {
-    width: 148,
-    height: 148,
+    width: 114,
+    height: 114,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 18,
+    marginBottom: 10,
   },
   welcomeLogoCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 24,
+    width: 68,
+    height: 68,
+    borderRadius: 20,
     borderWidth: 1.5,
     borderColor: 'rgba(255, 184, 0, 0.55)',
     alignItems: 'center',
@@ -1349,17 +1358,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   welcomeLogoImage: {
-    width: 72,
-    height: 72,
-    borderRadius: 18,
+    width: 58,
+    height: 58,
+    borderRadius: 15,
   },
   welcomeVerifiedBadge: {
     position: 'absolute',
     bottom: -4,
     right: -4,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#34D399',
     borderWidth: 2,
     borderColor: '#07070B',
@@ -1368,14 +1377,14 @@ const styles = StyleSheet.create({
   },
   welcomeTitleWrap: {
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   successTitle: {
-    fontSize: 27,
+    fontSize: 23,
     fontWeight: '800',
     color: '#FFFFFF',
     textAlign: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   welcomeBrandLine: {
     flexDirection: 'row',
@@ -1384,41 +1393,41 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   welcomeToText: {
-    fontSize: 21,
+    fontSize: 17,
     fontWeight: '700',
     color: '#E5E7EB',
   },
   welcomeBrandPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
     borderWidth: 1,
   },
   welcomeMiniLogo: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
+    width: 18,
+    height: 18,
+    borderRadius: 5,
   },
   welcomeBrandName: {
-    fontSize: 19,
+    fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.4,
   },
   successSubtitle: {
-    fontSize: 14,
+    fontSize: 12.5,
     color: '#9CA3AF',
     textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: 10,
-    marginBottom: 20,
+    lineHeight: 17.5,
+    paddingHorizontal: 8,
+    marginBottom: 12,
   },
   welcomeCardsList: {
     width: '100%',
-    gap: 10,
-    marginBottom: 22,
+    gap: 7,
+    marginBottom: 14,
   },
   welcomeCtaWrap: {
     width: '100%',

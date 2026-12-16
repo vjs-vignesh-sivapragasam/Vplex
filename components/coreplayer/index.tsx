@@ -575,6 +575,8 @@ export const ProgressBar: React.FC<{
     showSpeed?: boolean;
     playbackSpeed?: number;
 }> = ({ currentTime, duration, sliderValue, isReady, onValueChange, onSlidingStart, onSlidingComplete }) => {
+    const { theme } = useTheme();
+    const trackColor = theme.primary || 'rgba(83, 90, 255, 0.9)';
     return (
         <View style={styles.bottomControls}>
             <View style={styles.progressContainerWithMargin}>
@@ -589,14 +591,14 @@ export const ProgressBar: React.FC<{
                             onValueChange={onValueChange}
                             onSlidingStart={onSlidingStart}
                             onSlidingComplete={onSlidingComplete}
-                            minimumTrackTintColor="rgba(83, 90, 255, 0.9)"
-                            maximumTrackTintColor="rgba(255, 255, 255, 0.3)"
-                            thumbTintColor="#fff"
-                            thumbSize={20}
-                            trackHeight={5}
+                            minimumTrackTintColor={trackColor}
+                            maximumTrackTintColor="rgba(255, 255, 255, 0.22)"
+                            thumbTintColor="#FFFFFF"
+                            thumbSize={14}
+                            trackHeight={4}
                             enabled={isReady}
                         />
-                        <Text style={styles.timeText}>{formatTime(duration)}</Text>
+                        <Text style={[styles.timeText, styles.durationText]}>{formatTime(duration)}</Text>
                     </View>
                 </View>
             </View>

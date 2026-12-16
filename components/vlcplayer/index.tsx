@@ -681,13 +681,22 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
                             {availableTextTracks.length > 0 && (
                                 <TouchableOpacity
-                                    style={styles.controlButton}
+                                    style={selectedTextTrack >= 0 ? styles.topControlPill : styles.controlButton}
                                     onPress={() => {
                                         handleMenuOpen();
                                         setShowSubtitleModal(true);
                                     }}
                                 >
-                                    <MaterialIcons name="closed-caption" size={24} color="white" />
+                                    <MaterialIcons
+                                        name="closed-caption"
+                                        size={selectedTextTrack >= 0 ? 18 : 24}
+                                        color={selectedTextTrack >= 0 ? theme.primary : "white"}
+                                    />
+                                    {selectedTextTrack >= 0 && (
+                                        <Text style={styles.topControlPillText} numberOfLines={1}>
+                                            {getAudioTrackLabel(availableTextTracks, selectedTextTrack)}
+                                        </Text>
+                                    )}
                                 </TouchableOpacity>
                             )}
 

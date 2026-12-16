@@ -5,6 +5,7 @@ export const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#000000',
+        overflow: 'hidden',
     },
 
     // Video
@@ -157,42 +158,50 @@ export const styles = StyleSheet.create({
         bottom: 0,
         left: 0,
         right: 0,
-        paddingTop: 20,
-        marginHorizontal: '3%',
+        paddingTop: 12,
+        marginHorizontal: '3.5%',
         zIndex: 100,
     },
 
     // Progress Bar
     progressContainerWithMargin: {
-        marginBottom: 20,
-        paddingVertical: 10,
+        marginBottom: 16,
+        paddingVertical: 4,
     },
 
     glassContainer: {
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 100,
-        backgroundColor: 'rgba(0, 0, 0, 0.45)',
+        paddingHorizontal: 16,
+        paddingVertical: 9,
+        borderRadius: 18,
+        backgroundColor: 'rgba(12, 12, 18, 0.68)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.12)',
     },
 
     sliderRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 12,
+        gap: 10,
     },
 
     progressSlider: {
         flex: 1,
-        height: 20,
-        paddingHorizontal: 10,
+        height: 24,
+        paddingHorizontal: 4,
     },
 
     timeText: {
-        color: 'white',
-        fontSize: 14,
-        marginHorizontal: 5,
-        fontWeight: '500',
+        color: '#FFFFFF',
+        fontSize: 12.5,
+        fontWeight: '600',
+        fontVariant: ['tabular-nums'],
+        minWidth: 42,
+        textAlign: 'center',
+    },
+
+    durationText: {
+        color: 'rgba(255, 255, 255, 0.65)',
     },
 
     speedText: {

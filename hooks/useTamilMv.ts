@@ -1102,6 +1102,104 @@ async function readCacheAsync(key: string, allowStale: boolean = true): Promise<
 
 // In-flight request deduplication map
 const inFlightFeeds = new Map<string, Promise<GroupedItem[]>>();
+let inFlightMirrorResolution: Promise<string | null> | null = null;
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function firstFulfilled<T>(promises: Promise<T>[]): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (promises.length === 0) {
+      reject(new Error('No promises'));
+      return;
+    }
+    let remaining = promises.length;
+    let lastErr: any = null;
+    for (const p of promises) {
+      p.then(resolve).catch((err) => {
+        lastErr = err;
+        remaining -= 1;
+        if (remaining === 0) reject(lastErr || new Error('All promises failed'));
+      });
+    }
+  });
+}
+
+/**
+ * Single-flight parallel mirror resolver.
+ * Races known mirrors in batches of 4 so concurrent callers don't each probe dead mirrors sequentially.
+ */
+async function resolveWorkingMirror(failedMirror?: string): Promise<string | null> {
+  if (inFlightMirrorResolution) return inFlightMirrorResolution;
+
+  inFlightMirrorResolution = (async () => {
+    const candidates = Array.from(
+      new Set(KNOWN_TAMILMV_MIRRORS.map(normalizeTamilMvUrl))
+    ).filter((m) => m !== failedMirror);
+
+    const probeMirror = async (mirror: string): Promise<string> => {
+      const res = await fetchWithTimeout(
+        mirror,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Connection': 'close',
+          },
+        },
+        3500
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      if (isIspCourtBlock(text) || text.length < 200) {
+        throw new Error('Blocked or empty');
+      }
+      return mirror;
+    };
+
+    for (let i = 0; i < candidates.length; i += 4) {
+      const batch = candidates.slice(i, i + 4);
+      try {
+        const winner = await firstFulfilled(batch.map(probeMirror));
+        if (winner) {
+          setTamilMVBaseUrl(winner, false, false).catch(() => {});
+          return winner;
+        }
+      } catch {
+        // Try next batch
+      }
+    }
+
+    try {
+      const discovered = await autoDiscoverWorkingDomain();
+      if (discovered) {
+        const norm = normalizeTamilMvUrl(discovered);
+        setTamilMVBaseUrl(norm, false, false).catch(() => {});
+        return norm;
+      }
+    } catch {}
+
+    return null;
+  })();
+
+  try {
+    return await inFlightMirrorResolution;
+  } finally {
+    inFlightMirrorResolution = null;
+  }
+}
 
 function writeCache(key: string, data: GroupedItem[]): void {
   if (!data || data.length === 0) return;
@@ -1134,120 +1232,78 @@ async function fetchAndParse(language: Language, category: Category): Promise<Gr
     if (!forumId) return [];
 
     const currentBase = normalizeTamilMvUrl(getTamilMVBaseUrl());
-    const rawMirrors = [
-      currentBase,
-      ...KNOWN_TAMILMV_MIRRORS.map(normalizeTamilMvUrl),
-    ];
-    const mirrorsToTry = Array.from(new Set(rawMirrors));
-
     let lastError: any = null;
 
-    for (const mirror of mirrorsToTry) {
+    const tryFetchMirror = async (mirror: string, timeoutMs: number): Promise<GroupedItem[]> => {
       const rssUrl = `${mirror}/index.php?/forums/forum/${forumId}/all.xml`;
-
-      let response: Response | null = null;
-      let xml = '';
-
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const timeoutMs = attempt === 0 ? 4000 : 5000;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        try {
-          response = await fetch(rssUrl, {
+      try {
+        const response = await fetchWithTimeout(
+          rssUrl,
+          {
             headers: {
               'User-Agent':
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
               'Accept': 'application/rss+xml, application/xml, text/xml, */*',
               'Cache-Control': 'no-cache',
             },
-            signal: controller.signal,
-          });
-
-          clearTimeout(timeoutId);
-
-          if (response.ok) {
-            const text = await response.text();
-            if (isIspCourtBlock(text)) {
-              response = null;
-              break; // ISP intercepted port, skip to next mirror
-            }
-            xml = text;
-            break;
-          }
-        } catch (e: any) {
-          clearTimeout(timeoutId);
-          lastError = e;
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 150));
-          }
-        }
-      }
-
-      if (response && response.ok && xml) {
-        let groups = parseRSSFeed(xml, language, category);
-
-        // If RSS returns 0 items, fallback to fast HTML parsing of forum page 1
-        if (groups.length === 0) {
-          const htmlUrl = `${mirror}/index.php?/forums/forum/${forumId}/`;
-          try {
-            const htmlRes = await fetch(htmlUrl, {
-              headers: {
-                'User-Agent':
-                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              },
-              signal: AbortSignal.timeout(4500),
-            });
-            if (htmlRes.ok) {
-              const html = await htmlRes.text();
-              if (!isIspCourtBlock(html)) {
-                const parsed = parseCategoryPageHtml(html, mirror, language, category);
-                if (parsed.items.length > 0) {
-                  groups = parsed.items;
-                }
-              }
-            }
-          } catch {}
-        }
-
-        if (groups.length > 0) {
-          if (mirror !== currentBase) {
-            console.log(`[TamilMV] Active domain failed. Auto-switched to working mirror: ${mirror}`);
-            setTamilMVBaseUrl(mirror, false, false).catch(() => {});
-          }
-          writeCache(cacheKey, groups);
-          return groups;
-        }
-      }
-    }
-
-    // If all known mirrors fail, attempt online auto-discovery as last resort
-    try {
-      const discovered = await autoDiscoverWorkingDomain();
-      if (discovered && !mirrorsToTry.includes(discovered)) {
-        const retryUrl = `${discovered}/index.php?/forums/forum/${forumId}/all.xml`;
-        const retryRes = await fetch(retryUrl, {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-            'Cache-Control': 'no-cache',
           },
-          signal: AbortSignal.timeout(5000),
-        });
-        if (retryRes.ok) {
-          const xml = await retryRes.text();
+          timeoutMs
+        );
+        if (response.ok) {
+          const xml = await response.text();
           if (!isIspCourtBlock(xml)) {
             const groups = parseRSSFeed(xml, language, category);
-            if (groups.length > 0) {
-              writeCache(cacheKey, groups);
-              return groups;
-            }
+            if (groups.length > 0) return groups;
           }
         }
+      } catch (e: any) {
+        lastError = e;
       }
-    } catch {}
+
+      // Fallback to HTML parsing of forum page 1
+      const htmlUrl = `${mirror}/index.php?/forums/forum/${forumId}/`;
+      try {
+        const htmlRes = await fetchWithTimeout(
+          htmlUrl,
+          {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            },
+          },
+          timeoutMs
+        );
+        if (htmlRes.ok) {
+          const html = await htmlRes.text();
+          if (!isIspCourtBlock(html)) {
+            const parsed = parseCategoryPageHtml(html, mirror, language, category);
+            if (parsed.items.length > 0) return parsed.items;
+          }
+        }
+      } catch (e: any) {
+        lastError = e;
+      }
+
+      return [];
+    };
+
+    // 1. Try active base once with a crisp mobile-friendly timeout
+    let groups = await tryFetchMirror(currentBase, 4500);
+    if (groups.length > 0) {
+      writeCache(cacheKey, groups);
+      return groups;
+    }
+
+    // 2. Shared single-flight mirror resolution if active base failed/blocked
+    const workingMirror = await resolveWorkingMirror(currentBase);
+    if (workingMirror && workingMirror !== currentBase) {
+      groups = await tryFetchMirror(workingMirror, 5000);
+      if (groups.length > 0) {
+        writeCache(cacheKey, groups);
+        return groups;
+      }
+    }
 
     if (lastError) throw lastError;
     return [];
@@ -1441,33 +1497,39 @@ export function useTamilMVCatalog(language: Language): UseTamilMVCatalogResult {
       return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
     });
 
-    // Progressive fetch: update UI as soon as any category arrives
-    const fetchPromises = sortedCategories.map(async (category) => {
-      try {
-        const groups = await fetchAndParse(language, category);
-        if (cancelled) return;
-        if (groups && groups.length > 0) {
-          resolvedMap.set(category, {
-            category,
-            label: CATEGORY_LABELS[category],
-            type: CATEGORY_TYPE[category],
-            groups,
-          });
+    // Progressive fetch with bounded concurrency (3 at a time) so mobile data sockets aren't saturated
+    const queue = [...sortedCategories];
+    const worker = async () => {
+      while (queue.length > 0 && !cancelled) {
+        const category = queue.shift();
+        if (!category) break;
+        try {
+          const groups = await fetchAndParse(language, category);
+          if (cancelled) return;
+          if (groups && groups.length > 0) {
+            resolvedMap.set(category, {
+              category,
+              label: CATEGORY_LABELS[category],
+              type: CATEGORY_TYPE[category],
+              groups,
+            });
 
-          // Order according to availableCategories definition
-          const ordered = availableCategories
-            .map((cat) => resolvedMap.get(cat))
-            .filter((s): s is CatalogSection => Boolean(s));
+            // Order according to availableCategories definition
+            const ordered = availableCategories
+              .map((cat) => resolvedMap.get(cat))
+              .filter((s): s is CatalogSection => Boolean(s));
 
-          setSections(ordered);
-          setLoading(false); // As soon as first section loads, stop blocking spinner!
+            setSections(ordered);
+            setLoading(false); // As soon as first section loads, stop blocking spinner!
+          }
+        } catch (e: any) {
+          errs.push(`${category}: ${e.message}`);
         }
-      } catch (e: any) {
-        errs.push(`${category}: ${e.message}`);
       }
-    });
+    };
 
-    Promise.allSettled(fetchPromises).then(() => {
+    const workers = Array.from({ length: Math.min(3, sortedCategories.length) }, () => worker());
+    Promise.allSettled(workers).then(() => {
       if (cancelled) return;
       setLoading(false);
       setErrors(errs);
@@ -1968,50 +2030,44 @@ export async function fetchTamilMVHomepageData(
 
   const promise = (async () => {
     const currentBase = normalizeTamilMvUrl(baseUrl);
-    const mirrorsToTry = Array.from(new Set([
-      currentBase,
-      ...KNOWN_TAMILMV_MIRRORS.map(normalizeTamilMvUrl),
-    ]));
     let html = '';
     let successfulBase = currentBase;
 
-    for (const mirror of mirrorsToTry) {
-      let res: Response | null = null;
-      let text = '';
-
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4000);
-        try {
-          res = await fetch(mirror, {
+    const tryFetchHomepage = async (mirror: string, timeoutMs: number): Promise<string | null> => {
+      try {
+        const res = await fetchWithTimeout(
+          mirror,
+          {
             headers: {
               'User-Agent':
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
               'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
               'Connection': 'close',
             },
-            signal: controller.signal,
-          });
-          clearTimeout(timeout);
-          if (res.ok) {
-            text = await res.text();
-            if (!isIspCourtBlock(text)) {
-              break;
-            }
-            res = null;
-          }
-        } catch {
-          clearTimeout(timeout);
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 150));
+          },
+          timeoutMs
+        );
+        if (res.ok) {
+          const text = await res.text();
+          if (text && !isIspCourtBlock(text)) {
+            return text;
           }
         }
-      }
+      } catch {}
+      return null;
+    };
 
-      if (res && res.ok && text && !isIspCourtBlock(text)) {
-        html = text;
-        successfulBase = mirror;
-        break;
+    const firstTry = await tryFetchHomepage(currentBase, 4500);
+    if (firstTry) {
+      html = firstTry;
+    } else {
+      const workingMirror = await resolveWorkingMirror(currentBase);
+      if (workingMirror && workingMirror !== currentBase) {
+        const secondTry = await tryFetchHomepage(workingMirror, 4500);
+        if (secondTry) {
+          html = secondTry;
+          successfulBase = workingMirror;
+        }
       }
     }
 
@@ -2493,7 +2549,7 @@ export async function fetchTamilMVCategoryPage(
         const htmlUrl = `${mirror}/index.php?/forums/forum/${forumSlug}/`;
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 16000);
+        const timeout = setTimeout(() => controller.abort(), 6500);
 
         const [xmlRes, htmlRes] = await Promise.all([
           fetch(xmlUrl, {
@@ -2529,9 +2585,11 @@ export async function fetchTamilMVCategoryPage(
           for (const m2 of mirrorsToTry.slice(0, 3)) {
             if (m2 === mirror) continue;
             try {
-              const r2 = await fetch(`${m2}/index.php?/forums/forum/${forumSlug}/`, {
-                headers: { 'User-Agent': 'Mozilla/5.0' },
-              });
+              const r2 = await fetchWithTimeout(
+                `${m2}/index.php?/forums/forum/${forumSlug}/`,
+                { headers: { 'User-Agent': 'Mozilla/5.0' } },
+                4500
+              );
               if (r2.ok) {
                 const h2 = await r2.text();
                 const pm2 = h2.match(/data-pages=["'](\d+)["']/i) ||
@@ -2579,7 +2637,7 @@ export async function fetchTamilMVCategoryPage(
         const htmlUrl = `${mirror}/index.php?/forums/forum/${forumSlug}/page/${page}/`;
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 16000);
+        const timeout = setTimeout(() => controller.abort(), 6500);
 
         const res = await fetch(htmlUrl, {
           headers: {

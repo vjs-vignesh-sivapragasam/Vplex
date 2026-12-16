@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dimensions, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, NativeModules, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -14,7 +14,7 @@ const getNativeBrightness = (): any => {
 };
 
 const getNativeVolumeManager = (): any => {
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web' || !NativeModules?.VolumeManager) return null;
   try {
     return require('react-native-volume-manager')?.VolumeManager || null;
   } catch {

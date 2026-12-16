@@ -175,7 +175,7 @@ export default function AddonSettingsScreen() {
     }
   };
 
-  const activeCount = installedAddons.filter((a) => a.enabled).length;
+  const activeCount = installedAddons.filter((a) => a.enabled).length + (tamilmvEnabled ? 1 : 0);
 
   const isPresetInstalled = (presetUrl: string, presetId: string) => {
     const clean = addonService.cleanManifestUrl(presetUrl).toLowerCase();
@@ -368,56 +368,6 @@ export default function AddonSettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Built-in Source */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>Built-in Source</Text>
-          <Text style={styles.sectionSubtitle}>Primary regional torrent feed</Text>
-        </View>
-
-        <View style={[styles.addonCard, !tamilmvEnabled && styles.addonCardDisabled]}>
-          <View style={styles.addonCardTopRow}>
-            <View style={[styles.addonIconBadge, { backgroundColor: 'rgba(255, 184, 0, 0.14)' }]}>
-              <Ionicons name="film" size={22} color="#FFB800" />
-            </View>
-            <View style={styles.addonTitleCol}>
-              <Text style={styles.addonFullTitle}>Tamil Rockers</Text>
-              <Text style={styles.addonMetaText}>Built-in • Tamil, English & Regional Torrents</Text>
-            </View>
-            <View
-              style={[
-                styles.statusChip,
-                { backgroundColor: tamilmvEnabled ? 'rgba(48, 209, 88, 0.15)' : 'rgba(142, 142, 147, 0.15)' },
-              ]}
-            >
-              <View style={[styles.statusDotSmall, { backgroundColor: tamilmvEnabled ? '#30d158' : '#8E8E93' }]} />
-              <Text style={[styles.statusChipText, { color: tamilmvEnabled ? '#30d158' : '#8E8E93' }]}>
-                {tamilmvEnabled ? 'Active' : 'Disabled'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.addonCardFooter}>
-            <View style={styles.footerBadgesWrap}>
-              <View style={[styles.capabilityBadge, { borderColor: 'rgba(255, 159, 10, 0.35)', backgroundColor: 'rgba(255, 159, 10, 0.12)' }]}>
-                <Ionicons name="sparkles" size={11} color="#FF9F0A" style={{ marginRight: 4 }} />
-                <Text style={[styles.capabilityText, { color: '#FF9F0A' }]}>Indian & Regional</Text>
-              </View>
-            </View>
-            <Switch
-              value={tamilmvEnabled}
-              onValueChange={async (val) => {
-                if (await isHapticsSupported()) {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }
-                setTamilMVEnabled(val);
-              }}
-              trackColor={{ false: '#39393d', true: theme.primary }}
-              thumbColor="#ffffff"
-              style={{ transform: [{ scaleX: 0.85 }, { scaleY: 0.85 }] }}
-            />
-          </View>
-        </View>
-
         {/* Recommended Addons (Quick Install) */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Recommended Addons</Text>
@@ -505,24 +455,59 @@ export default function AddonSettingsScreen() {
           })}
         </ScrollView>
 
-        {/* Installed Addons List */}
+        {/* Installed Addons List (includes Built-in Source) */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>
-            Installed Addons ({installedAddons.length})
+            Installed Addons ({installedAddons.length + 1})
           </Text>
-          <Text style={styles.sectionSubtitle}>Manage active catalogs, metadata & streams</Text>
+          <Text style={styles.sectionSubtitle}>Built-in source, catalogs, metadata & streams</Text>
         </View>
 
-        {installedAddons.length === 0 ? (
-          <View style={[styles.emptyCard, { borderColor: theme.cardBorder || 'rgba(255,255,255,0.1)' }]}>
-            <Ionicons name="cube-outline" size={40} color="#6E6E73" />
-            <Text style={styles.emptyTitle}>No Addons Installed</Text>
-            <Text style={styles.emptySubtitle}>
-              Paste a Stremio manifest URL or JSON above to install catalogs and stream providers.
-            </Text>
+        <View style={[styles.addonCard, !tamilmvEnabled && styles.addonCardDisabled]}>
+          <View style={styles.addonCardTopRow}>
+            <View style={[styles.addonIconBadge, { backgroundColor: 'rgba(255, 184, 0, 0.14)' }]}>
+              <Ionicons name="film" size={22} color="#FFB800" />
+            </View>
+            <View style={styles.addonTitleCol}>
+              <Text style={styles.addonFullTitle}>Tamil Rockers</Text>
+              <Text style={styles.addonMetaText}>Built-in • Tamil, English & Regional Torrents</Text>
+            </View>
+            <View
+              style={[
+                styles.statusChip,
+                { backgroundColor: tamilmvEnabled ? 'rgba(48, 209, 88, 0.15)' : 'rgba(142, 142, 147, 0.15)' },
+              ]}
+            >
+              <View style={[styles.statusDotSmall, { backgroundColor: tamilmvEnabled ? '#30d158' : '#8E8E93' }]} />
+              <Text style={[styles.statusChipText, { color: tamilmvEnabled ? '#30d158' : '#8E8E93' }]}>
+                {tamilmvEnabled ? 'Active' : 'Disabled'}
+              </Text>
+            </View>
           </View>
-        ) : (
-          installedAddons.map((addon) => {
+
+          <View style={styles.addonCardFooter}>
+            <View style={styles.footerBadgesWrap}>
+              <View style={[styles.capabilityBadge, { borderColor: 'rgba(255, 159, 10, 0.35)', backgroundColor: 'rgba(255, 159, 10, 0.12)' }]}>
+                <Ionicons name="sparkles" size={11} color="#FF9F0A" style={{ marginRight: 4 }} />
+                <Text style={[styles.capabilityText, { color: '#FF9F0A' }]}>Indian & Regional</Text>
+              </View>
+            </View>
+            <Switch
+              value={tamilmvEnabled}
+              onValueChange={async (val) => {
+                if (await isHapticsSupported()) {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+                setTamilMVEnabled(val);
+              }}
+              trackColor={{ false: '#39393d', true: theme.primary }}
+              thumbColor="#ffffff"
+              style={{ transform: [{ scaleX: 0.85 }, { scaleY: 0.85 }] }}
+            />
+          </View>
+        </View>
+
+        {installedAddons.map((addon) => {
             const hasCatalogs = addonService.hasResource(addon, 'catalog');
             const hasStreams = addonService.hasResource(addon, 'stream');
             const badges = getAddonSpecialtyBadges(addon);
@@ -658,8 +643,7 @@ export default function AddonSettingsScreen() {
                 </View>
               </View>
             );
-          })
-        )}
+          })}
 
         <BottomSpacing space={60} />
       </ScrollView>

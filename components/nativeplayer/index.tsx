@@ -116,6 +116,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     // Local state
     const [contentFit, setContentFit] = useState<ResizeMode>(ResizeMode.CONTAIN);
+    const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
     const [volume, setVolume] = useState<number>(1.0);
     const [brightness, setBrightness] = useState<number>(1.0);
     const [showContentFitLabel, setShowContentFitLabel] = useState(false);
@@ -199,8 +200,29 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 objectFit,
             } as any;
         }
+        if (Platform.OS === 'android' && videoSize && videoSize.width > 0 && videoSize.height > 0 && w > 0 && h > 0) {
+            const screenAspect = w / h;
+            const videoAspect = videoSize.width / videoSize.height;
+            if (contentFit === ResizeMode.COVER) {
+                const scale = videoAspect > screenAspect
+                    ? videoAspect / screenAspect
+                    : screenAspect / videoAspect;
+                return {
+                    ...baseStyle,
+                    transform: [{ scale }],
+                };
+            }
+            if (contentFit === ResizeMode.STRETCH) {
+                const scaleX = videoAspect < screenAspect ? screenAspect / videoAspect : 1;
+                const scaleY = videoAspect > screenAspect ? videoAspect / screenAspect : 1;
+                return {
+                    ...baseStyle,
+                    transform: [{ scaleX }, { scaleY }],
+                };
+            }
+        }
         return baseStyle;
-    }, [containerDimensions, windowWidth, windowHeight, contentFit]);
+    }, [containerDimensions, windowWidth, windowHeight, contentFit, videoSize]);
 
     useEffect(() => {
         hasAutoPresentedFullscreenRef.current = false;
@@ -300,11 +322,15 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         setVideoError(null);
         hasReportedErrorRef.current = false;
         if (data.naturalSize && data.naturalSize.width > 0 && data.naturalSize.height > 0) {
+            setVideoSize({ width: data.naturalSize.width, height: data.naturalSize.height });
             if (data.videoTracks && data.videoTracks.length > 0) {
                 setAvailableVideoTracks(data.videoTracks);
                 setVideoTrackChecked(true);
                 setHasRenderedVideo(true);
             }
+        } else if (data.videoTracks && data.videoTracks.length > 0) {
+            const t = data.videoTracks.find((vt) => (vt?.width ?? 0) > 0 && (vt?.height ?? 0) > 0);
+            if (t?.width && t?.height) setVideoSize({ width: t.width, height: t.height });
         }
 
         Animated.timing(bufferOpacity, { toValue: 0, duration: 200, useNativeDriver: true }).start();
@@ -335,6 +361,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         setVideoTrackChecked(true);
         if (tracks.length > 0) {
             setHasRenderedVideo(true);
+            const t = tracks.find((vt: any) => vt?.width > 0 && vt?.height > 0);
+            if (t) setVideoSize((prev) => prev || { width: t.width, height: t.height });
         }
     }, []);
 
@@ -860,13 +888,22 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
                                 {availableTextTracks.length > 0 && (
                                     <TouchableOpacity
-                                        style={styles.controlButton}
+                                        style={selectedTextTrack >= 0 ? styles.topControlPill : styles.controlButton}
                                         onPress={() => {
                                             handleMenuOpen();
                                             setShowSubtitleModal(true);
                                         }}
                                     >
-                                        <MaterialIcons name="closed-caption" size={24} color="white" />
+                                        <MaterialIcons
+                                            name="closed-caption"
+                                            size={selectedTextTrack >= 0 ? 18 : 24}
+                                            color={selectedTextTrack >= 0 ? theme.primary : "white"}
+                                        />
+                                        {selectedTextTrack >= 0 && (
+                                            <Text style={styles.topControlPillText} numberOfLines={1}>
+                                                {getAudioTrackLabel(availableTextTracks, selectedTextTrack)}
+                                            </Text>
+                                        )}
                                     </TouchableOpacity>
                                 )}
 
@@ -994,7 +1031,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 volume={settings.isMuted ? 0 : volume}
                 muted={settings.isMuted}
                 rate={settings.playbackSpeed}
-                resizeMode={contentFit}
+                resizeMode={Platform.OS === 'android' && videoSize ? ResizeMode.CONTAIN : contentFit}
                 ignoreSilentSwitch="ignore"
                 useTextureView={Platform.OS === 'android'}
                 hideShutterView={true}

@@ -11,14 +11,14 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { isHapticsSupported } from '@/utils/platform';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 
 const getNativeBrightness = (): any => {
   if (Platform.OS === 'web') return null;
   try { return require('expo-brightness'); } catch { return null; }
 };
 const getNativeVolumeManager = (): any => {
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web' || !NativeModules?.VolumeManager) return null;
   try { return require('react-native-volume-manager')?.VolumeManager || null; } catch { return null; }
 };
 
