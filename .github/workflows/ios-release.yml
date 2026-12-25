@@ -1,0 +1,208 @@
+name: vplex iOS Build
+
+on:
+  push:
+    branches:
+      - release/ios
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: vplex iOS Build
+    runs-on: macos-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: |
+          npm install --force
+          node scripts/patch-nodejs-mobile.js
+
+      - name: Install Expo CLI
+        run: npm install -g @expo/cli@latest --force
+
+      - name: Check Expo CLI version
+        run: npx expo --version
+
+      - name: Extract app version from app.json
+        run: |
+          if [ -f "app.json" ]; then
+            APP_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('app.json', 'utf8')).expo.version")
+            APP_NAME=$(node -p "JSON.parse(require('fs').readFileSync('app.json', 'utf8')).expo.name.replace(/[^a-zA-Z0-9]/g, '')")
+            echo "📱 App Name: $APP_NAME"
+            echo "📋 Version: $APP_VERSION"
+            echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
+            echo "APP_NAME=$APP_NAME" >> $GITHUB_ENV
+          else
+            echo "⚠️  app.json not found, using default values"
+            echo "APP_VERSION=1.0.0" >> $GITHUB_ENV
+            echo "APP_NAME=StreamPlay" >> $GITHUB_ENV
+          fi
+
+      - name: Fix expo-updates
+        run: |
+          mkdir -p node_modules/expo-updates/scripts
+          cat > node_modules/expo-updates/scripts/create-manifest-ios.sh << 'EOF2'
+          #!/bin/bash
+          mkdir -p "${DERIVED_FILE_DIR}" 2>/dev/null || true
+          touch "${DERIVED_FILE_DIR}/EXUpdates.generated.m" 2>/dev/null || true
+          exit 0
+          EOF2
+          chmod +x node_modules/expo-updates/scripts/create-manifest-ios.sh
+
+      - name: Clean and generate iOS project
+        run: |
+          rm -rf ios android
+          npx expo prebuild --clean --platform ios
+          echo "export NODE_OPTIONS=\"--require $(pwd)/scripts/polyfill-node18.js\"" >> ios/.xcode.env.local
+
+      - name: Install iOS dependencies
+        run: |
+          cd ios
+          # Ensure CocoaPods targets have SKIP_INSTALL=YES so archive doesn't fail as generic archive
+          ruby -e '
+            p = File.read("Podfile")
+            unless p.include?("SKIP_INSTALL")
+              p += "\npost_install do |installer|\n  installer.pods_project.targets.each do |target|\n    target.build_configurations.each do |config|\n      config.build_settings[\"SKIP_INSTALL\"] = \"YES\"\n      if target.name == '\''react-native-menu'\''\n        config.build_settings['\''DEFINES_MODULE'\''] = '\''YES'\''\n        config.build_settings['\''SWIFT_INSTALL_OBJC_HEADER'\''] = '\''YES'\''\n      end\n    end\n  end\nend\n"
+              File.write("Podfile", p)
+            end
+          '
+          pod install --repo-update
+
+      - name: Download Metal Toolchain
+        run: |
+          echo "⬇️ Downloading Metal Toolchain for KSPlayer shader compilation..."
+          xcodebuild -downloadComponent MetalToolchain
+          echo "✅ Metal Toolchain ready"
+
+      - name: Build with Xcode (unsigned)
+        run: |
+          set -e
+          set -o pipefail
+
+          cd ios
+          WORKSPACE=$(find . -name "*.xcworkspace" -maxdepth 1 | head -1)
+          if [ -z "$WORKSPACE" ]; then
+            echo "❌ No .xcworkspace found"
+            exit 1
+          fi
+
+          SCHEME_NAME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "📱 Building scheme: $SCHEME_NAME"
+
+          rm -rf build
+          mkdir -p "build/DerivedData"
+
+          # 1. Archive unsigned with custom DerivedData
+          xcodebuild -workspace "$WORKSPACE" \
+            -scheme "$SCHEME_NAME" \
+            -configuration Release \
+            -destination generic/platform=iOS \
+            -derivedDataPath "build/DerivedData" \
+            -archivePath "build/$SCHEME_NAME.xcarchive" \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" || {
+              echo "⚠️  Archive action failed. Building directly via xcodebuild build..."
+              xcodebuild -workspace "$WORKSPACE" \
+                -scheme "$SCHEME_NAME" \
+                -configuration Release \
+                -destination generic/platform=iOS \
+                -sdk iphoneos \
+                -derivedDataPath "build/DerivedData" \
+                CODE_SIGN_IDENTITY="" \
+                CODE_SIGNING_REQUIRED=NO \
+                CODE_SIGNING_ALLOWED=NO \
+                build
+            }
+
+          # 2. Locate the compiled .app bundle across all output paths
+          APP_PATH=""
+          if [ -d "build/$SCHEME_NAME.xcarchive/Products/Applications/$SCHEME_NAME.app" ]; then
+            APP_PATH="build/$SCHEME_NAME.xcarchive/Products/Applications/$SCHEME_NAME.app"
+          elif [ -d "build/$SCHEME_NAME.xcarchive/Products/Applications" ] && [ -n "$(find "build/$SCHEME_NAME.xcarchive/Products/Applications" -name "*.app" 2>/dev/null | head -1)" ]; then
+            APP_PATH=$(find "build/$SCHEME_NAME.xcarchive/Products/Applications" -name "*.app" -maxdepth 1 | head -1)
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "🔍 Searching in build/DerivedData/Build/Products/Release-iphoneos..."
+            APP_PATH=$(find "build/DerivedData/Build/Products/Release-iphoneos" -name "*.app" -maxdepth 1 2>/dev/null | head -1)
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "🔍 Searching anywhere in build/ for .app..."
+            APP_PATH=$(find "build" -name "*.app" -type d 2>/dev/null | grep -i "iphoneos" | head -1)
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "❌ Error: Could not locate built .app bundle! Compilation must have failed."
+            exit 1
+          fi
+
+          echo "📱 Found app bundle at: $APP_PATH"
+          APP_BUNDLE=$(basename "$APP_PATH")
+
+          # 3. Create Payload directory and copy the real .app bundle
+          rm -rf "build/Payload"
+          mkdir -p "build/Payload"
+          cp -R "$APP_PATH" "build/Payload/"
+
+          if [ ! -d "build/Payload/$APP_BUNDLE" ]; then
+            echo "❌ Error: Failed to copy app bundle into build/Payload!"
+            exit 1
+          fi
+
+          # 3b. Embed nodejs-project & builtin_modules for embedded Stremio & YouTube engine on device
+          echo "📦 Embedding nodejs-project & builtin_modules into Payload/$APP_BUNDLE..."
+          if [ -d "../nodejs-assets/nodejs-project" ]; then
+            cp -R "../nodejs-assets/nodejs-project" "build/Payload/$APP_BUNDLE/"
+            echo "✅ nodejs-project embedded successfully"
+          fi
+          if [ -d "../node_modules/nodejs-mobile-react-native/install/resources/nodejs-modules/builtin_modules" ]; then
+            cp -R "../node_modules/nodejs-mobile-react-native/install/resources/nodejs-modules/builtin_modules" "build/Payload/$APP_BUNDLE/"
+            echo "✅ builtin_modules embedded successfully"
+          fi
+
+          IPA_NAME="${APP_NAME}_v${APP_VERSION}"
+          echo "📦 Packaging IPA: $IPA_NAME.ipa"
+
+          # 4. Zip Payload to construct the unsigned .ipa
+          cd build
+          rm -f "$IPA_NAME.ipa"
+          zip -r -y "$IPA_NAME.ipa" Payload/
+
+          if [ ! -f "$IPA_NAME.ipa" ]; then
+            echo "❌ Error: Failed to create $IPA_NAME.ipa"
+            exit 1
+          fi
+
+          IPA_SIZE=$(wc -c < "$IPA_NAME.ipa" | tr -d ' ')
+          echo "📊 IPA size: $(ls -lh "$IPA_NAME.ipa" | awk '{print $5}') ($IPA_SIZE bytes)"
+
+          # Validate size: a real React Native + KSPlayer IPA is > 10 MB. 160 bytes means empty!
+          if [ "$IPA_SIZE" -lt 1000000 ]; then
+            echo "❌ Error: Resulting IPA is suspiciously small ($IPA_SIZE bytes). Build failed."
+            exit 1
+          fi
+
+          ln -sf "$IPA_NAME.ipa" "latest.ipa"
+          echo "✅ Production IPA created successfully: $IPA_NAME.ipa"
+
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-release-${{ env.APP_NAME }}-v${{ env.APP_VERSION }}
+          path: |
+            ios/build/*.ipa
+            ios/build/**/*.xcarchive
