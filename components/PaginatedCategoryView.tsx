@@ -1,20 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  View,
-  FlatList,
-  StyleSheet,
-  Image,
-  Pressable,
-  TouchableOpacity,
-  useWindowDimensions,
-  ActivityIndicator,
-  Modal,
-  TextInput,
-  ScrollView,
-  RefreshControl,
-} from 'react-native';
+import { View, FlatList, StyleSheet, Image, Pressable, TouchableOpacity, useWindowDimensions, Modal, TextInput, ScrollView, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { Text } from '@/components/Themed';
+import { Text, ActivityIndicator } from '@/components/Themed';
 import {
   useTamilMVPaginated,
   getPaginationItems,
@@ -47,17 +34,23 @@ const CategoryItemCard = ({
   category,
   cardWidth,
   posterHeight,
+  showPosterMeta,
   onPress,
 }: {
   group: GroupedItem;
   category: Category;
   cardWidth: number;
   posterHeight: number;
+  showPosterMeta?: boolean;
   onPress: (group: GroupedItem, posterUrl: string | null) => void;
 }) => {
   const [imgError, setImgError] = useState(false);
   const best = getBestItem(group);
   const [posterUri, setPosterUri] = useState<string | null>(best?.poster || null);
+  const [metaInfo, setMetaInfo] = useState<{ rating?: string; year?: string }>(() => ({
+    rating: (best as any)?.rating || undefined,
+    year: group.year || undefined,
+  }));
   const releasesCount = group.items.length;
   const type = category === 'series' ? 'series' : 'movie';
 
@@ -66,25 +59,30 @@ const CategoryItemCard = ({
   }, [group.name, best?.title]);
 
   useEffect(() => {
-    if (best?.poster) {
-      setPosterUri(best.poster);
-      return;
+    if (!best?.poster || (showPosterMeta && !metaInfo.rating)) {
+      let isMounted = true;
+      tmdbService
+        .getMovieFullInfo(group.name || '', group.year || undefined, type)
+        .then((info) => {
+          if (!isMounted || !info) return;
+          if (!best?.poster && info.posterUrl) {
+            setPosterUri(info.posterUrl);
+          }
+          if (info.imdbRating || info.year) {
+            setMetaInfo((prev) => ({
+              rating: prev.rating || (info.imdbRating && info.imdbRating !== 'N/A' ? info.imdbRating : undefined),
+              year: prev.year || info.year || undefined,
+            }));
+          }
+        })
+        .catch(() => {});
+
+      return () => {
+        isMounted = false;
+      };
     }
-
-    let isMounted = true;
-    tmdbService
-      .getMovieFullInfo(group.name || '', group.year || undefined, type)
-      .then((info) => {
-        if (isMounted && info?.posterUrl) {
-          setPosterUri(info.posterUrl);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, [best?.poster, group.name, group.year, type]);
+    setPosterUri(best.poster);
+  }, [best?.poster, group.name, group.year, type, showPosterMeta, metaInfo.rating]);
 
   return (
     <Pressable
@@ -111,7 +109,25 @@ const CategoryItemCard = ({
             />
           </View>
         )}
+        {showPosterMeta && (metaInfo.rating || metaInfo.year) ? (
+          <View style={styles.posterMetaOverlay}>
+            {metaInfo.rating ? (
+              <View style={styles.posterRatingRow}>
+                <Ionicons name="star" size={10} color="#FFD60A" />
+                <Text style={styles.posterRatingText}>{metaInfo.rating}</Text>
+              </View>
+            ) : <View />}
+            {metaInfo.year ? (
+              <Text style={styles.posterYearText}>{metaInfo.year}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
+      {showPosterMeta && (
+        <Text style={styles.cardMetaTitle} numberOfLines={2}>
+          {cleanedTitle}
+        </Text>
+      )}
     </Pressable>
   );
 };
@@ -399,6 +415,7 @@ export default function PaginatedCategoryView({
   const [jumpModalVisible, setJumpModalVisible] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showPosterMeta, setShowPosterMeta] = useState(false);
   const flatListRef = useRef<FlatList>(null);
 
   const filteredItems = useMemo(() => {
@@ -480,11 +497,24 @@ export default function PaginatedCategoryView({
         </TouchableOpacity>
 
         <View style={styles.headerMetaRow}>
-          <View style={[styles.headerBadge, { backgroundColor: theme.iconBg, borderColor: theme.cardBorder }]}>
-            <Text style={[styles.headerBadgeText, { color: theme.primaryLight || theme.primary }]}>
-              PAGE {currentPage} OF {totalPages}
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={[
+              styles.headerSearchBtn,
+              {
+                backgroundColor: showPosterMeta ? theme.primary : 'rgba(255, 255, 255, 0.08)',
+                borderColor: showPosterMeta ? theme.primary : 'rgba(255, 255, 255, 0.14)',
+              },
+            ]}
+            onPress={() => setShowPosterMeta((prev) => !prev)}
+            activeOpacity={0.75}
+            accessibilityLabel={showPosterMeta ? 'Hide IMDb rating and year' : 'Show IMDb rating and year'}
+          >
+            <Ionicons
+              name={showPosterMeta ? 'information-circle' : 'information-circle-outline'}
+              size={18}
+              color={showPosterMeta ? '#000000' : (theme.primaryLight || theme.primary)}
+            />
+          </TouchableOpacity>
           <TouchableOpacity
             style={[
               styles.headerSearchBtn,
@@ -535,7 +565,9 @@ export default function PaginatedCategoryView({
 
       {loading && items.length === 0 ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={theme.primary} />
+          <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
+            <ActivityIndicator size="large" color={theme.primary} />
+          </View>
           <Text style={styles.loadingText}>Loading {title} (Page {currentPage})…</Text>
         </View>
       ) : error && items.length === 0 ? (
@@ -579,6 +611,7 @@ export default function PaginatedCategoryView({
               category={category}
               cardWidth={itemWidth}
               posterHeight={posterHeight}
+              showPosterMeta={showPosterMeta}
               onPress={handlePressCard}
             />
           )}
@@ -982,6 +1015,49 @@ const styles = StyleSheet.create({
     backgroundColor: '#0a0a0a',
     gap: 14,
     paddingHorizontal: 24,
+  },
+  loadingPulseCircle: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  posterMetaOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+  },
+  posterRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  posterRatingText: {
+    color: '#FFD60A',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterYearText: {
+    color: '#E5E5EA',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  cardMetaTitle: {
+    marginTop: 5,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#E5E5EA',
+    lineHeight: 15,
   },
   loadingText: {
     color: '#8E8E93',

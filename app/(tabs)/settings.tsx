@@ -23,6 +23,14 @@ import { ThemeSelector } from '@/components/settings/ThemeSelector';
 import { StorageCleanupCard } from '@/components/settings/StorageCleanupCard';
 import { dataConsumptionService, DataConsumptionStats } from '@/services/DataConsumptionService';
 import { tamilMVNotificationService } from '@/services/TamilMVNotificationService';
+import {
+  PLAYBACK_LANGUAGES,
+  PLAYBACK_QUALITIES,
+  getPreferredPlaybackLanguage,
+  setPreferredPlaybackLanguage,
+  getPreferredPlaybackQuality,
+  setPreferredPlaybackQuality,
+} from '@/utils/MediaPlayer';
 import { isScreenKeepAwakeEnabled } from '@/utils/StremioKeepAliveManager';
 import { addonService } from '@/services/AddonService';
 
@@ -111,6 +119,9 @@ const SettingsScreen = () => {
   // Modals for Theme Selection & Storage Cleanup
   const [themeModalVisible, setThemeModalVisible] = useState(false);
   const [storageModalVisible, setStorageModalVisible] = useState(false);
+  const [playbackModalVisible, setPlaybackModalVisible] = useState(false);
+  const [prefLang, setPrefLang] = useState<string>(() => getPreferredPlaybackLanguage());
+  const [prefQuality, setPrefQuality] = useState<string>(() => getPreferredPlaybackQuality());
   const [dataStats, setDataStats] = useState<DataConsumptionStats | null>(null);
   const [notifEnabled, setNotifEnabled] = useState(false);
   const [screenKeepAwake, setScreenKeepAwake] = useState(true);
@@ -262,6 +273,15 @@ const SettingsScreen = () => {
         {/* Primary Settings Card */}
         <View style={styles.settingsGroup}>
           <SettingItem
+            title="Playback Settings"
+            icon="play-circle-outline"
+            valueText={`${PLAYBACK_LANGUAGES.find((l) => l.key === prefLang)?.label || 'Tamil'} • ${PLAYBACK_QUALITIES.find((q) => q.key === prefQuality)?.label.split(' ')[0] || 'Lowest'}`}
+            onPress={async () => {
+              await triggerHaptic();
+              setPlaybackModalVisible(true);
+            }}
+          />
+          <SettingItem
             title="Theme Selection"
             icon="color-palette-outline"
             valueText={theme.displayName || theme.name}
@@ -332,6 +352,97 @@ const SettingsScreen = () => {
 
         <BottomSpacing space={50} />
       </ScrollView>
+
+      {/* Playback Configuration Modal */}
+      <Modal
+        visible={playbackModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setPlaybackModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismissArea} onPress={() => setPlaybackModalVisible(false)} />
+          <PopupSheet style={styles.popupSheet}>
+            <View style={styles.modalDragHandle} />
+            <View style={styles.popupHeader}>
+              <View style={styles.popupHeaderTitleGroup}>
+                <View style={[styles.popupIconBox, { backgroundColor: theme.iconBg }]}>
+                  <Ionicons name="play-circle-outline" size={18} color={theme.primary} />
+                </View>
+                <Text style={styles.popupTitle}>Playback Settings</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPlaybackModalVisible(false)}
+                style={styles.popupCloseButton}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="close" size={20} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.popupScroll}
+              contentContainerStyle={[styles.popupScrollContent, { gap: 18 }]}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={{ gap: 10 }}>
+                <Text style={styles.playbackGroupTitle}>Default Audio Language</Text>
+                <View style={styles.playbackChipGrid}>
+                  {PLAYBACK_LANGUAGES.map((lang) => {
+                    const active = prefLang === lang.key;
+                    return (
+                      <TouchableOpacity
+                        key={lang.key}
+                        style={[
+                          styles.playbackChip,
+                          active && { backgroundColor: theme.primary, borderColor: theme.primary },
+                        ]}
+                        onPress={async () => {
+                          await triggerHaptic();
+                          setPrefLang(lang.key);
+                          setPreferredPlaybackLanguage(lang.key);
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.playbackChipText, active && { color: '#000000', fontWeight: '700' }]}>
+                          {lang.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={{ gap: 10 }}>
+                <Text style={styles.playbackGroupTitle}>Default Stream Quality</Text>
+                <View style={styles.playbackChipGrid}>
+                  {PLAYBACK_QUALITIES.map((q) => {
+                    const active = prefQuality === q.key;
+                    return (
+                      <TouchableOpacity
+                        key={q.key}
+                        style={[
+                          styles.playbackChip,
+                          active && { backgroundColor: theme.primary, borderColor: theme.primary },
+                        ]}
+                        onPress={async () => {
+                          await triggerHaptic();
+                          setPrefQuality(q.key);
+                          setPreferredPlaybackQuality(q.key);
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={[styles.playbackChipText, active && { color: '#000000', fontWeight: '700' }]}>
+                          {q.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
+          </PopupSheet>
+        </View>
+      </Modal>
 
       {/* Theme Selection Modal (Lazy Mounted) */}
       <Modal
@@ -455,6 +566,31 @@ const styles = StyleSheet.create({
     maxWidth: 780,
     width: '100%',
     alignSelf: 'center',
+  },
+  playbackGroupTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#A1A1AA',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  playbackChipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  playbackChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  playbackChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
 
   /* Section Headers */

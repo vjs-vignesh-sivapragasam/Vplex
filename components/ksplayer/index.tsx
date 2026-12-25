@@ -241,7 +241,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         if (data.audioTracks?.length > 0) {
             setAvailableAudioTracks(data.audioTracks);
             if (selectedAudioTrack === -1) {
-                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks, 'tamil');
+                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
                 setSelectedAudioTrack(preferredIdx);
                 settings.setSelectedAudioTrack(preferredIdx);
                 if (preferredIdx > 0) videoRef.current?.selectAudioTrack(preferredIdx);
@@ -263,7 +263,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         if (data.audioTracks?.length > 0) {
             setAvailableAudioTracks(data.audioTracks);
             if (selectedAudioTrack === -1) {
-                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks, 'tamil');
+                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
                 setSelectedAudioTrack(preferredIdx);
                 settings.setSelectedAudioTrack(preferredIdx);
                 if (preferredIdx > 0) videoRef.current?.selectAudioTrack(preferredIdx);
@@ -669,7 +669,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         </View>
 
                         <View style={styles.topRightControls}>
-                            {streams.length > 0 && (
+                            {(streams.length > 0 || availableAudioTracks.length > 0) && (
                                 <TouchableOpacity
                                     style={styles.topControlPill}
                                     onPress={() => {
@@ -679,7 +679,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                                 >
                                     <MaterialIcons name="hd" size={18} color={theme.primary} />
                                     <Text style={styles.topControlPillText} numberOfLines={1}>
-                                        {getResolutionLabel(streams, currentStreamIndex)}
+                                        {[
+                                            streams.length > 0 ? getResolutionLabel(streams, currentStreamIndex) : '',
+                                            availableAudioTracks.length > 0 ? getAudioTrackLabel(availableAudioTracks, selectedAudioTrack) : '',
+                                        ].filter(Boolean).join(' • ') || 'Quality & Audio'}
                                     </Text>
                                 </TouchableOpacity>
                             )}
@@ -690,21 +693,6 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                             <TouchableOpacity style={styles.controlButton} onPress={cycleContentFit}>
                                 <MaterialIcons name={getContentFitIcon()} size={24} color="white" />
                             </TouchableOpacity>
-
-                            {availableAudioTracks.length > 0 && (
-                                <TouchableOpacity
-                                    style={styles.topControlPill}
-                                    onPress={() => {
-                                        handleMenuOpen();
-                                        setShowAudioModal(true);
-                                    }}
-                                >
-                                    <MaterialIcons name="multitrack-audio" size={18} color={theme.primary} />
-                                    <Text style={styles.topControlPillText} numberOfLines={1}>
-                                        {getAudioTrackLabel(availableAudioTracks, selectedAudioTrack)}
-                                    </Text>
-                                </TouchableOpacity>
-                            )}
 
                             {availableTextTracks.length > 0 && (
                                 <MenuWrapper
@@ -797,22 +785,14 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 opacity={contentFitLabelOpacity}
             />
 
-            <AudioPickerModal
-                visible={showAudioModal}
-                audioTracks={availableAudioTracks}
-                selectedTrackId={selectedAudioTrack}
-                onSelectTrack={handleAudioSelect}
-                onClose={() => {
-                    setShowAudioModal(false);
-                    handleMenuClose();
-                }}
-            />
-
             <ResolutionPickerModal
                 visible={showResolutionModal}
                 streams={streams}
                 currentStreamIndex={currentStreamIndex}
                 onSelectStream={handleStreamSelect}
+                audioTracks={availableAudioTracks}
+                selectedAudioTrack={selectedAudioTrack}
+                onSelectAudioTrack={handleAudioSelect}
                 onClose={() => {
                     setShowResolutionModal(false);
                     handleMenuClose();

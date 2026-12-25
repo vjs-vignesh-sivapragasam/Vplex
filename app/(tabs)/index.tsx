@@ -1,18 +1,8 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import {
-  StyleSheet,
-  View,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  Platform,
-  Modal,
-  Pressable,
-  Image,
-} from 'react-native';
-import { StatusBar, Text } from '@/components/Themed';
+import { StyleSheet, View, FlatList, TouchableOpacity, RefreshControl, Platform, Modal, Pressable, Image } from 'react-native';
+import { StatusBar, Text, ActivityIndicator } from '@/components/Themed';
+import { StorageKeys, storageService } from '@/utils/StorageService';
 import PosterList from '@/components/PosterList';
 import BottomSpacing from '@/components/BottomSpacing';
 import PosterCarousel from '@/components/PosterCarousel';
@@ -46,6 +36,16 @@ interface FilterItem {
   key: Language;
   label: string;
   icon: string;
+}
+
+interface HomeWatchHistoryItem {
+  title: string;
+  videoUrl: string;
+  poster: string;
+  progress: number;
+  timestamp: number;
+  isTorrent: boolean;
+  allItems: TorrentItem[];
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -103,6 +103,61 @@ export default function HomeScreen() {
   }, [params.category, params.title, params.language]);
 
   const tamilmvEnabled = useTamilMVEnabled();
+  const [showPosterMeta, setShowPosterMeta] = useState(false);
+  const [watchHistory, setWatchHistory] = useState<HomeWatchHistoryItem[]>([]);
+
+  const loadWatchHistory = useCallback(() => {
+    try {
+      const raw = storageService.getItem(StorageKeys.WATCH_HISTORY_KEY);
+      if (raw) {
+        const parsed: HomeWatchHistoryItem[] = JSON.parse(raw);
+        setWatchHistory(Array.isArray(parsed) ? parsed.slice(0, 15) : []);
+      } else {
+        setWatchHistory([]);
+      }
+    } catch {
+      setWatchHistory([]);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadWatchHistory();
+    }, [loadWatchHistory])
+  );
+
+  const handleContinueWatchingPress = useCallback((item: HomeWatchHistoryItem) => {
+    if (item.isTorrent && item.allItems && item.allItems.length > 0) {
+      router.push({
+        pathname: '/torrent/details' as any,
+        params: {
+          title: item.title,
+          poster: item.poster,
+          allItems: JSON.stringify(item.allItems),
+        },
+      });
+    } else {
+      router.push({
+        pathname: '/stream/player' as any,
+        params: {
+          videoUrl: item.videoUrl,
+          title: item.title,
+          poster: item.poster,
+          progress: String(item.progress),
+        },
+      });
+    }
+  }, []);
+
+  const handleRemoveContinueWatching = useCallback((videoUrl: string) => {
+    try {
+      const raw = storageService.getItem(StorageKeys.WATCH_HISTORY_KEY);
+      const parsed: HomeWatchHistoryItem[] = raw ? JSON.parse(raw) : [];
+      const updated = parsed.filter((i) => i.videoUrl !== videoUrl);
+      storageService.setItem(StorageKeys.WATCH_HISTORY_KEY, JSON.stringify(updated));
+      setWatchHistory(updated.slice(0, 15));
+    } catch {}
+  }, []);
   const { sections, loading, errors, refresh } = useTamilMVCatalog(language);
   const {
     groups: recentGroups,
@@ -395,17 +450,18 @@ export default function HomeScreen() {
         type={item.type}
         language={language}
         category={item.category}
+        showMeta={showPosterMeta}
         onSeeAll={handleSeeAll}
       />
     ),
-    [language, handleSeeAll]
+    [language, showPosterMeta, handleSeeAll]
   );
 
   const listHeader = useMemo(
     () => (
       <View>
         <View
-          pointerEvents="none"
+          pointerEvents="box-none"
           style={[styles.topUserHeader, { paddingTop: Math.max(insets.top, 12) + 4 }]}
         >
           <LinearGradient
@@ -414,20 +470,46 @@ export default function HomeScreen() {
             locations={[0, 0.45, 0.78, 1]}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.topHeaderLeftCol}>
-            <Image
-              source={require('@/assets/images/vplex_logo_light_text.png')}
-              style={styles.topLeftLogo}
-              resizeMode="contain"
-            />
-            {Boolean(userProfile.username) && (
-              <View style={styles.topGreetingRow}>
-                <View style={[styles.topGreetingDot, { backgroundColor: theme.primary }]} />
-                <Text style={styles.topUserGreeting} numberOfLines={1}>
-                  Hello, <Text style={styles.topUserNameBold}>{userProfile.username}</Text>
-                </Text>
-              </View>
-            )}
+          <View style={styles.topHeaderRow} pointerEvents="box-none">
+            <View style={styles.topHeaderLeftCol} pointerEvents="none">
+              <Image
+                source={require('@/assets/images/vplex_logo_light_text.png')}
+                style={styles.topLeftLogo}
+                resizeMode="contain"
+              />
+              {Boolean(userProfile.username) && (
+                <View style={styles.topGreetingRow}>
+                  <View style={[styles.topGreetingDot, { backgroundColor: theme.primary }]} />
+                  <Text style={styles.topUserGreeting} numberOfLines={1}>
+                    Hello, <Text style={styles.topUserNameBold}>{userProfile.username}</Text>
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.topStarBtn,
+                {
+                  backgroundColor: showPosterMeta ? theme.primary : 'rgba(0, 0, 0, 0.5)',
+                  borderColor: showPosterMeta ? theme.primary : 'rgba(255, 255, 255, 0.18)',
+                },
+              ]}
+              onPress={async () => {
+                if (await isHapticsSupported()) {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+                setShowPosterMeta((prev) => !prev);
+              }}
+              activeOpacity={0.75}
+              accessibilityLabel={showPosterMeta ? 'Hide rating and year' : 'Show rating and year'}
+            >
+              <Ionicons
+                name={showPosterMeta ? 'information-circle' : 'information-circle-outline'}
+                size={19}
+                color={showPosterMeta ? '#000000' : (theme.primaryLight || theme.primary)}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -452,6 +534,76 @@ export default function HomeScreen() {
             </View>
           )}
 
+          {/* Continue Watching section (right below the slider) */}
+          {watchHistory.length > 0 && (
+            <View style={styles.cwSection}>
+              <View style={styles.cwHeaderRow}>
+                <View style={styles.cwTitleRow}>
+                  <Ionicons name="time-outline" size={19} color={theme.primary} />
+                  <Text style={styles.cwSectionTitle}>Continue Watching</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.cwSeeAllBtn}
+                  onPress={() => router.push('/(tabs)/library' as any)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.cwSeeAllText, { color: theme.primaryLight || theme.primary }]}>See All</Text>
+                  <Ionicons name="chevron-forward" size={14} color={theme.primaryLight || theme.primary} />
+                </TouchableOpacity>
+              </View>
+
+              <FlatList
+                data={watchHistory}
+                keyExtractor={(item) => item.videoUrl}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cwListContent}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.cwCard}
+                    onPress={() => handleContinueWatchingPress(item)}
+                    activeOpacity={0.8}
+                  >
+                    <View style={styles.cwPosterWrap}>
+                      {item.poster ? (
+                        <Image source={{ uri: item.poster }} style={styles.cwPosterImg} resizeMode="cover" />
+                      ) : (
+                        <View style={[styles.cwPosterImg, { backgroundColor: '#161618', justifyContent: 'center', alignItems: 'center' }]}>
+                          <Ionicons name="film-outline" size={28} color="#555" />
+                        </View>
+                      )}
+                      <View style={styles.cwPlayBadge} pointerEvents="none">
+                        <Ionicons name="play-circle" size={28} color="rgba(255,255,255,0.9)" />
+                      </View>
+                      <TouchableOpacity
+                        style={styles.cwRemoveBtn}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          handleRemoveContinueWatching(item.videoUrl);
+                        }}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="close" size={12} color="#ffffff" />
+                      </TouchableOpacity>
+                      <View style={styles.cwProgressTrack}>
+                        <View
+                          style={[
+                            styles.cwProgressFill,
+                            { width: `${Math.min(Math.max(item.progress, 2), 100)}%`, backgroundColor: theme.primary },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                    <Text style={styles.cwCardTitle} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              />
+            </View>
+          )}
+
           {/* Recently Added section (First 10 movies + See All button) */}
           {recentSlice.length > 0 && (
             <PosterList
@@ -461,7 +613,8 @@ export default function HomeScreen() {
               language={language}
               category="recentlyadded"
               loading={recentLoading}
-              onSeeAll={handleSeeAll}
+              showMeta={showPosterMeta}
+        onSeeAll={handleSeeAll}
             />
           )}
         </View>
@@ -479,10 +632,15 @@ export default function HomeScreen() {
       recentSlice,
       recentLoading,
       addonSections.length,
+      showPosterMeta,
       handleSeeAll,
       userProfile.username,
       insets.top,
       theme.primary,
+      theme.primaryLight,
+      watchHistory,
+      handleContinueWatchingPress,
+      handleRemoveContinueWatching,
     ]
   );
 
@@ -681,6 +839,19 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     backgroundColor: 'transparent',
   },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  topStarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   topHeaderLeftCol: {
     flex: 1,
     alignItems: 'flex-start',
@@ -744,6 +915,95 @@ const styles = StyleSheet.create({
   },
   filterButtonTextActive: { color: '#000000', fontWeight: '700' },
   contentContainer: { marginTop: 6 },
+  cwSection: {
+    marginTop: 14,
+    marginBottom: 8,
+  },
+  cwHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 12,
+  },
+  cwTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cwSectionTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#ffffff',
+    letterSpacing: 0.2,
+  },
+  cwSeeAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  cwSeeAllText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cwListContent: {
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  cwCard: {
+    width: 110,
+  },
+  cwPosterWrap: {
+    width: 110,
+    height: 160,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#141414',
+    position: 'relative',
+  },
+  cwPosterImg: {
+    width: '100%',
+    height: '100%',
+  },
+  cwPlayBadge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+  },
+  cwRemoveBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cwProgressTrack: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  cwProgressFill: {
+    height: '100%',
+  },
+  cwCardTitle: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#E5E5EA',
+    lineHeight: 16,
+  },
   loadingContainer: {
     alignItems: 'center',
     paddingVertical: 60,

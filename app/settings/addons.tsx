@@ -1,17 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  ScrollView,
-  Switch,
-  Platform,
-  Modal,
-  TouchableWithoutFeedback,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Switch, Platform, Modal, TouchableWithoutFeedback } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isHapticsSupported, showAlert, confirmAction } from '@/utils/platform';

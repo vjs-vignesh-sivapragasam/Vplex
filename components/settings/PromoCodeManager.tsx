@@ -1,20 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import {
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  Alert,
-} from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Pressable, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
-import { Text, View } from '@/components/Themed';
+import { Text, View, ActivityIndicator } from '@/components/Themed';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isHapticsSupported } from '@/utils/platform';
 

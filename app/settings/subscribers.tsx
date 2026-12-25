@@ -1,13 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import {
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  ActivityIndicator,
-  RefreshControl,
-  Pressable,
-} from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, TextInput, RefreshControl, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,7 +12,7 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
 } from 'react-native-reanimated';
-import { Text, View, StatusBar } from '@/components/Themed';
+import { Text, View, StatusBar, ActivityIndicator } from '@/components/Themed';
 import BlurGradientBackground from '@/components/BlurGradientBackground';
 import BottomSpacing from '@/components/BottomSpacing';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -52,9 +44,16 @@ const DeviceListCard = React.memo(({
   const scale = useSharedValue(1);
   const mode = getDeviceModeInfo(dev, subscription);
   const relLast = formatRelativeTime(dev.last_opened_at);
-  const subtitleText = dev.username
-    ? `${dev.username}${dev.email ? ` • ${dev.email}` : ''}`
-    : `${(dev.platform || 'android').toUpperCase()}${dev.os_version ? ` • ${dev.os_version}` : ''}`;
+  const isIos = (dev.platform || '').toLowerCase() === 'ios';
+  const platformLabel = isIos ? 'iOS' : 'Android';
+  const platformColor = isIos ? '#0A84FF' : '#30D158';
+  const osLabel = dev.os_version ? `${platformLabel} ${dev.os_version}` : platformLabel;
+
+  const gradientPalette: [string, string, string] = dev.is_blocked
+    ? ['rgba(255, 59, 48, 0.28)', 'rgba(130, 18, 45, 0.22)', 'rgba(20, 14, 24, 0.96)']
+    : subscription || dev.is_subscribed
+    ? ['rgba(16, 185, 129, 0.28)', 'rgba(14, 116, 144, 0.22)', 'rgba(14, 20, 28, 0.96)']
+    : ['rgba(139, 92, 246, 0.28)', 'rgba(59, 130, 246, 0.2)', 'rgba(16, 16, 28, 0.96)'];
 
   const pressStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -67,7 +66,7 @@ const DeviceListCard = React.memo(({
       style={pressStyle}
     >
       <Pressable
-        style={[styles.deviceCard, { borderColor: `${mode.color}30` }]}
+        style={[styles.deviceCard, { borderColor: `${mode.color}55`, shadowColor: mode.color }]}
         onPressIn={() => {
           scale.value = withSpring(0.975, { damping: 16, stiffness: 300 });
         }}
@@ -76,64 +75,81 @@ const DeviceListCard = React.memo(({
         }}
         onPress={() => onSelect(dev)}
       >
-        {/* Left Accent Bar */}
-        <View style={[styles.deviceCardAccent, { backgroundColor: mode.color }]} />
-
-        <View style={styles.deviceCardBody}>
-          {/* Top Row: Icon + Device Name + Status Pill */}
+        <LinearGradient
+          colors={gradientPalette}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.deviceCardBody}
+        >
+          {/* Top Row: Colorful Icon Squircle + Device Model + Vibrant Status Badge */}
           <View style={styles.deviceCardTopRow}>
-            <View
-              style={[
-                styles.deviceCardIconWrap,
-                { backgroundColor: `${mode.color}1C`, borderColor: `${mode.color}48` },
-              ]}
+            <LinearGradient
+              colors={[`${mode.color}40`, `${primaryColor}25`]}
+              style={[styles.deviceCardIconWrap, { borderColor: `${mode.color}70` }]}
             >
               <Ionicons
-                name={dev.is_blocked ? 'ban' : 'phone-portrait-outline'}
-                size={19}
-                color={mode.color}
+                name={dev.is_blocked ? 'ban' : isIos ? 'logo-apple' : 'logo-android'}
+                size={21}
+                color="#FFFFFF"
               />
-            </View>
+            </LinearGradient>
 
             <View style={styles.deviceCardTitleCol}>
               <View style={styles.wizardTitleRow}>
                 <Text style={styles.wizardTitle} numberOfLines={1}>
-                  {dev.device_model || 'Android Device'}
+                  {dev.device_model || `${platformLabel} Device`}
                 </Text>
-                <Text style={[styles.wizardIndexText, { color: primaryColor }]}>#{index + 1}</Text>
+                <View style={[styles.deviceIndexChip, { backgroundColor: `${primaryColor}30`, borderColor: `${primaryColor}60` }]}>
+                  <Text style={[styles.wizardIndexText, { color: primaryColor }]}>#{index + 1}</Text>
+                </View>
               </View>
-              <Text style={styles.wizardSubtitle} numberOfLines={1}>
-                {subtitleText}
+              <Text style={styles.deviceUserLine} numberOfLines={1}>
+                {dev.username
+                  ? `${dev.username}${dev.email ? ` • ${dev.email}` : ''}`
+                  : osLabel}
               </Text>
             </View>
 
             <View
               style={[
-                styles.wizardPillBadge,
-                { backgroundColor: `${mode.color}1A`, borderColor: `${mode.color}55` },
+                styles.deviceStatusPill,
+                { backgroundColor: `${mode.color}2E`, borderColor: `${mode.color}88` },
               ]}
             >
-              <Text style={[styles.wizardPillBadgeText, { color: mode.color }]}>{mode.label}</Text>
+              <View style={[styles.deviceStatusDot, { backgroundColor: mode.color }]} />
+              <Text style={[styles.wizardPillBadgeText, { color: '#FFFFFF' }]}>{mode.label}</Text>
             </View>
           </View>
 
-          {/* Bottom Footer Row: Activity + Remaining Pass + Chevron */}
-          <View style={styles.deviceCardFooter}>
-            <View style={styles.deviceCardFooterLeft}>
-              <Ionicons name="time-outline" size={12} color="#9CA3AF" />
-              <Text style={styles.deviceCardFooterText}>
-                {relLast} • {dev.open_count ?? 1} opens
-              </Text>
+          {/* Colorful Text Badges Row */}
+          <View style={styles.deviceMetaChipsRow}>
+            <View style={[styles.deviceMetaChip, { backgroundColor: `${platformColor}22`, borderColor: `${platformColor}55` }]}>
+              <Ionicons name={isIos ? 'phone-portrait-outline' : 'hardware-chip-outline'} size={11} color={platformColor} />
+              <Text style={[styles.deviceMetaChipText, { color: platformColor }]}>{osLabel}</Text>
             </View>
+            <View style={[styles.deviceMetaChip, { backgroundColor: 'rgba(255, 159, 10, 0.18)', borderColor: 'rgba(255, 159, 10, 0.45)' }]}>
+              <Ionicons name="time-outline" size={11} color="#FF9F0A" />
+              <Text style={[styles.deviceMetaChipText, { color: '#FFD60A' }]}>{relLast}</Text>
+            </View>
+            <View style={[styles.deviceMetaChip, { backgroundColor: 'rgba(50, 173, 230, 0.18)', borderColor: 'rgba(50, 173, 230, 0.45)' }]}>
+              <Ionicons name="pulse-outline" size={11} color="#32ADE6" />
+              <Text style={[styles.deviceMetaChipText, { color: '#64D2FF' }]}>{dev.open_count ?? 1} opens</Text>
+            </View>
+          </View>
 
-            <View style={styles.deviceCardFooterRight}>
+          {/* Footer Strip: Highlighted Plan Badge + Manage Pill */}
+          <View style={styles.deviceCardFooter}>
+            <View style={[styles.devicePlanBadge, { backgroundColor: `${mode.color}22`, borderColor: `${mode.color}55` }]}>
               <Text style={[styles.deviceCardSubStatus, { color: mode.color }]} numberOfLines={1}>
                 {mode.subLabel}
               </Text>
-              <Ionicons name="chevron-forward" size={15} color="#6B7280" />
+            </View>
+            <View style={[styles.deviceChevronWrap, { backgroundColor: 'rgba(255,255,255,0.1)' }]}>
+              <Text style={styles.deviceManageHint}>Manage</Text>
+              <Ionicons name="chevron-forward" size={13} color="#FFFFFF" />
             </View>
           </View>
-        </View>
+        </LinearGradient>
       </Pressable>
     </Animated.View>
   );
@@ -510,21 +526,19 @@ export default function AdminSubscribersScreen() {
 const styles = StyleSheet.create({
 
   deviceCard: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.045)',
+    backgroundColor: 'rgba(18, 18, 22, 0.92)',
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: 'hidden',
-    marginBottom: 11,
+    marginBottom: 12,
   },
   deviceCardAccent: {
     width: 4,
   },
   deviceCardBody: {
-    flex: 1,
-    paddingVertical: 13,
-    paddingHorizontal: 13,
-    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    gap: 11,
   },
   deviceCardTopRow: {
     flexDirection: 'row',
@@ -532,24 +546,87 @@ const styles = StyleSheet.create({
     gap: 11,
   },
   deviceCardIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   deviceCardTitleCol: {
     flex: 1,
+    gap: 2,
+  },
+  deviceIndexChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  deviceUserLine: {
+    fontSize: 12,
+    color: '#D4D4D8',
+  },
+  deviceStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  deviceStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  deviceMetaChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  deviceMetaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9,
+  },
+  deviceMetaChipText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   deviceCardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 9,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.07)',
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
     gap: 8,
+  },
+  devicePlanBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 9,
+    borderWidth: 1,
+    flexShrink: 1,
+  },
+  deviceChevronWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  deviceManageHint: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   deviceCardFooterLeft: {
     flexDirection: 'row',

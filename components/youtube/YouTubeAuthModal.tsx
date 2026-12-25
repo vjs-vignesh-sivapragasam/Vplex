@@ -1,20 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  Image,
-  Dimensions,
-  Platform,
-  TextInput,
-  KeyboardAvoidingView,
-  ScrollView,
-  Linking,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, Alert, Image, Dimensions, Platform, TextInput, KeyboardAvoidingView, ScrollView, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView, WebViewNavigation } from 'react-native-webview';
 import * as WebBrowser from 'expo-web-browser';

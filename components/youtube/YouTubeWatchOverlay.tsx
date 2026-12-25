@@ -1,24 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  Image,
-  Share,
-  Platform,
-  Alert,
-  ActivityIndicator,
-  Modal,
-  TextInput,
-  KeyboardAvoidingView,
-  Pressable,
-  PanResponder,
-  ToastAndroid,
-  AppState,
-  StatusBar as RNStatusBar,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, Share, Platform, Alert, Modal, TextInput, KeyboardAvoidingView, Pressable, PanResponder, ToastAndroid, AppState, StatusBar as RNStatusBar } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';

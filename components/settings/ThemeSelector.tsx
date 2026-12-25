@@ -28,6 +28,10 @@ const getThemeBadgeText = (theme: AppTheme) => {
       return 'Emerald Green';
     case 'accent':
       return 'Apple Music';
+    case 'cyan':
+      return 'Electric Cyan';
+    case 'magenta':
+      return 'Neon Magenta';
     default:
       return theme.name;
   }
@@ -43,6 +47,8 @@ const getSubtitleBadge = (t: AppTheme) => {
   if (t.id === 'green') return 'Emerald';
   if (t.id === 'red') return 'Crimson';
   if (t.id === 'accent') return 'Apple Pink';
+  if (t.id === 'cyan') return 'Cyber';
+  if (t.id === 'magenta') return 'Orchid';
   return t.subtitle.split(' ')[0];
 };
 

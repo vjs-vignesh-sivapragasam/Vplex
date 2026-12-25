@@ -1,21 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TextInput,
-  TouchableOpacity,
-  FlatList,
-  Image,
-  Dimensions,
-  ActivityIndicator,
-  RefreshControl,
-  Alert,
-  Platform,
-  Modal,
-  ToastAndroid,
-  AppState,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, FlatList, Image, Dimensions, RefreshControl, Alert, Platform, Modal, ToastAndroid, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
@@ -355,6 +340,9 @@ export default function YouTubeScreen() {
 
   // My List modal state
   const [myListModalVisible, setMyListModalVisible] = useState(false);
+  const [reelUrlInput, setReelUrlInput] = useState('');
+  const [reelPlatform, setReelPlatform] = useState<'shorts' | 'instagram'>('shorts');
+  const [isResolvingReel, setIsResolvingReel] = useState(false);
 
   // Header Filter Modal state:
   // "in the filters always selected lastest vidoe at top, language selection - tamil, english by default select"
@@ -936,6 +924,252 @@ export default function YouTubeScreen() {
     );
   }, []);
 
+  const resolveInstagramVideoUrl = async (rawUrl: string): Promise<{ videoUrl: string; title: string; thumbnail: string; shortcode: string } | null> => {
+    const cleanUrl = rawUrl.trim().split('?')[0];
+    const codeMatch = cleanUrl.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+    const shortcode = codeMatch?.[1] || `ig_${Date.now()}`;
+
+    const tryEmbed = async (embedUrl: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const res = await fetch(embedUrl, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+            Accept: 'text/html,application/xhtml+xml',
+          },
+        });
+        if (!res.ok) return null;
+        const html = await res.text();
+        const videoMatch =
+          html.match(/"video_url":"([^"]+)"/) ||
+          html.match(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/i) ||
+          html.match(/(https:\/\/[^"'\s\\]+\.mp4[^"'\s\\]*)/i);
+        if (videoMatch?.[1]) {
+          const decodedVideo = videoMatch[1]
+            .replace(/\\u0026/g, '&')
+            .replace(/\\\//g, '/')
+            .replace(/&amp;/g, '&');
+          const thumbMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
+          const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
+          return {
+            videoUrl: decodedVideo,
+            title: titleMatch?.[1]?.slice(0, 80) || `Instagram Reel (${shortcode})`,
+            thumbnail: thumbMatch?.[1]?.replace(/&amp;/g, '&') || '',
+            shortcode,
+          };
+        }
+      } catch {} finally {
+        clearTimeout(timer);
+      }
+      return null;
+    };
+
+    const fromReelEmbed = await tryEmbed(`https://www.instagram.com/reel/${shortcode}/embed/captioned/`);
+    if (fromReelEmbed) return fromReelEmbed;
+
+    const fromPostEmbed = await tryEmbed(`https://www.instagram.com/p/${shortcode}/embed/captioned/`);
+    if (fromPostEmbed) return fromPostEmbed;
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch('https://api.cobalt.tools/', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ url: rawUrl.trim() }),
+      }).finally(() => clearTimeout(timer));
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.url) {
+          return {
+            videoUrl: data.url,
+            title: `Instagram Video (${shortcode})`,
+            thumbnail: '',
+            shortcode,
+          };
+        }
+      }
+    } catch {}
+
+    return null;
+  };
+
+  const handlePasteReelUrl = useCallback(async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim()) {
+        const trimmed = text.trim();
+        setReelUrlInput(trimmed);
+        if (/instagram\.com/i.test(trimmed)) {
+          setReelPlatform('instagram');
+        } else if (extractYouTubeVideoId(trimmed)) {
+          setReelPlatform('shorts');
+        }
+      } else {
+        showDownloadToast('Clipboard is empty');
+      }
+    } catch {
+      showDownloadToast('Unable to read clipboard');
+    }
+  }, [showDownloadToast]);
+
+  const handleDownloadReelOrShort = useCallback(async () => {
+    const trimmed = reelUrlInput.trim();
+    if (!trimmed) {
+      showDownloadToast('Paste a YouTube Shorts or Instagram link first');
+      return;
+    }
+
+    const ytId = extractYouTubeVideoId(trimmed);
+    if (ytId) {
+      setReelPlatform('shorts');
+      handleOpenDownloadModal({
+        id: ytId,
+        title: `YouTube Short (${ytId})`,
+        channel: 'YouTube Shorts',
+        thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        isShort: true,
+      });
+      return;
+    }
+
+    if (/instagram\.com/i.test(trimmed)) {
+      setReelPlatform('instagram');
+      setIsResolvingReel(true);
+      try {
+        const resolved = await resolveInstagramVideoUrl(trimmed);
+        if (!resolved?.videoUrl) {
+          Alert.alert(
+            'Instagram Video Unavailable',
+            'Could not extract a downloadable video from this Instagram link. Make sure the Reel or post is public.'
+          );
+          return;
+        }
+        await downloadService.startDirectDownload({
+          id: `ig_${resolved.shortcode}`,
+          title: resolved.title,
+          poster: resolved.thumbnail,
+          fileName: `instagram_${resolved.shortcode}.mp4`,
+          streamUrl: resolved.videoUrl,
+        });
+        setReelUrlInput('');
+        showDownloadToast('Instagram video download started');
+        if (Platform.OS === 'android') {
+          ToastAndroid.show('Instagram download started', ToastAndroid.SHORT);
+        }
+        if (await isHapticsSupported()) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      } catch (err: any) {
+        showDownloadToast(err?.message || 'Instagram download failed');
+      } finally {
+        setIsResolvingReel(false);
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Invalid Link',
+      'Please paste a valid YouTube Shorts (youtube.com/shorts/...) or Instagram (instagram.com/reel/...) URL.'
+    );
+  }, [reelUrlInput, handleOpenDownloadModal, showDownloadToast]);
+
+  const renderDownloaderHeaderCard = useMemo(() => (
+    <View style={[styles.downloaderCard, { borderColor: theme.cardBorder || 'rgba(255,255,255,0.12)' }]}>
+      <View style={styles.downloaderHeaderRow}>
+        <View style={styles.downloaderTitleRow}>
+          <Ionicons name="cloud-download-outline" size={18} color={theme.primary} />
+          <Text style={styles.downloaderTitle}>Shorts & Instagram Downloader</Text>
+        </View>
+        <View style={styles.downloaderModeRow}>
+          <TouchableOpacity
+            style={[
+              styles.downloaderModePill,
+              reelPlatform === 'shorts' && { backgroundColor: 'rgba(255, 0, 0, 0.2)', borderColor: '#FF3B30' },
+            ]}
+            onPress={() => setReelPlatform('shorts')}
+            activeOpacity={0.75}
+          >
+            <Ionicons name="logo-youtube" size={13} color="#FF3B30" />
+            <Text style={styles.downloaderModeText}>Shorts</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.downloaderModePill,
+              reelPlatform === 'instagram' && { backgroundColor: 'rgba(225, 48, 108, 0.2)', borderColor: '#E1306C' },
+            ]}
+            onPress={() => setReelPlatform('instagram')}
+            activeOpacity={0.75}
+          >
+            <Ionicons name="logo-instagram" size={13} color="#E1306C" />
+            <Text style={styles.downloaderModeText}>Instagram</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View style={styles.downloaderInputRow}>
+        <TextInput
+          style={styles.downloaderInput}
+          placeholder={
+            reelPlatform === 'instagram'
+              ? 'Paste Instagram Reel / Video link...'
+              : 'Paste YouTube Shorts link...'
+          }
+          placeholderTextColor="#6E6E73"
+          value={reelUrlInput}
+          onChangeText={(txt) => {
+            setReelUrlInput(txt);
+            if (/instagram\.com/i.test(txt)) setReelPlatform('instagram');
+            else if (extractYouTubeVideoId(txt)) setReelPlatform('shorts');
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <TouchableOpacity
+          style={styles.downloaderPasteBtn}
+          onPress={handlePasteReelUrl}
+          activeOpacity={0.75}
+          accessibilityLabel="Paste link"
+        >
+          <Ionicons name="clipboard-outline" size={16} color="#E5E5EA" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[
+            styles.downloaderGoBtn,
+            { backgroundColor: reelPlatform === 'instagram' ? '#E1306C' : theme.primary },
+          ]}
+          onPress={handleDownloadReelOrShort}
+          disabled={isResolvingReel}
+          activeOpacity={0.8}
+        >
+          {isResolvingReel ? (
+            <ActivityIndicator size="small" color="#ffffff" />
+          ) : (
+            <Ionicons
+              name="download-outline"
+              size={17}
+              color={reelPlatform === 'instagram' ? '#ffffff' : '#000000'}
+            />
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  ), [
+    theme.cardBorder,
+    theme.primary,
+    reelPlatform,
+    reelUrlInput,
+    isResolvingReel,
+    handlePasteReelUrl,
+    handleDownloadReelOrShort,
+  ]);
+
   const handleDownloadFormat = async (format: YouTubeFormatOption) => {
     setDownloadModalVisible(false);
 
@@ -1293,6 +1527,7 @@ export default function YouTubeScreen() {
           keyExtractor={keyExtractor}
           renderItem={renderVideoCard}
           contentContainerStyle={styles.feedScrollContent}
+          ListHeaderComponent={renderDownloaderHeaderCard}
           showsVerticalScrollIndicator={false}
           initialNumToRender={5}
           maxToRenderPerBatch={5}
@@ -1797,6 +2032,87 @@ const styles = StyleSheet.create({
   },
   feedScrollContent: {
     paddingBottom: 110,
+  },
+  downloaderCard: {
+    marginHorizontal: 14,
+    marginTop: 10,
+    marginBottom: 16,
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.045)',
+    gap: 10,
+  },
+  downloaderHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  downloaderTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  downloaderTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  downloaderModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  downloaderModePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  downloaderModeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  downloaderInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  downloaderInput: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    color: '#ffffff',
+    fontSize: 12.5,
+  },
+  downloaderPasteBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  downloaderGoBtn: {
+    width: 40,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardContainer: {
     marginBottom: 20,

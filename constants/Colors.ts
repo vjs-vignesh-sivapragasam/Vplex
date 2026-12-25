@@ -1,4 +1,4 @@
-export type ThemeId = 'yellow' | 'orange' | 'purple' | 'blue' | 'green' | 'red' | 'white' | 'accent';
+export type ThemeId = 'yellow' | 'orange' | 'purple' | 'blue' | 'green' | 'red' | 'white' | 'accent' | 'cyan' | 'magenta';
 
 export interface AppTheme {
   id: ThemeId;
@@ -136,6 +136,36 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     ripple: 'rgba(250, 45, 72, 0.2)',
     glow: 'rgba(250, 45, 72, 0.4)',
     gradientColors: ['#000000', '#1a040b', '#260611'],
+  },
+  cyan: {
+    id: 'cyan',
+    name: 'Cyan',
+    displayName: 'Electric Cyan',
+    subtitle: 'Cyber Aqua',
+    primary: '#00E5FF',
+    primaryLight: '#6EFFFF',
+    primaryDark: '#00B2CC',
+    cardBorder: 'rgba(0, 229, 255, 0.25)',
+    iconBg: 'rgba(0, 229, 255, 0.15)',
+    indicator: 'rgba(0, 229, 255, 0.35)',
+    ripple: 'rgba(0, 229, 255, 0.2)',
+    glow: 'rgba(0, 229, 255, 0.4)',
+    gradientColors: ['#000000', '#00171a', '#002429'],
+  },
+  magenta: {
+    id: 'magenta',
+    name: 'Magenta',
+    displayName: 'Neon Magenta',
+    subtitle: 'Vibrant Orchid',
+    primary: '#E040FB',
+    primaryLight: '#EA80FC',
+    primaryDark: '#AA00FF',
+    cardBorder: 'rgba(224, 64, 251, 0.25)',
+    iconBg: 'rgba(224, 64, 251, 0.15)',
+    indicator: 'rgba(224, 64, 251, 0.35)',
+    ripple: 'rgba(224, 64, 251, 0.2)',
+    glow: 'rgba(224, 64, 251, 0.4)',
+    gradientColors: ['#000000', '#17041c', '#24072b'],
   },
 };
 

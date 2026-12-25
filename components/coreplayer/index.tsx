@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Animated, ActivityIndicator, Image, Platform } from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, TouchableOpacity, Animated, Image, Platform } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import Slider from '@react-native-assets/slider';
 import { styles } from './styles';
@@ -401,15 +402,16 @@ export const getResolutionLabel = (streams: Stream[], currentIndex: number): str
     return quality || 'Quality';
 };
 
-export const findPreferredAudioTrackIndex = (audioTracks: any[], preferred: string = 'tamil'): number => {
+export const findPreferredAudioTrackIndex = (audioTracks: any[], preferred?: string): number => {
     if (!audioTracks || audioTracks.length === 0) return -1;
+    const { getPreferredPlaybackLanguage, PLAYBACK_LANGUAGES } = require('@/utils/MediaPlayer');
+    const targetLang = (preferred || getPreferredPlaybackLanguage() || 'tamil').trim().toLowerCase();
+    const langObj = PLAYBACK_LANGUAGES.find((l: any) => l.key === targetLang);
+    const codes: string[] = langObj ? langObj.codes : [targetLang];
     const match = audioTracks.find((t) => {
         const lang = (t.language || '').trim().toLowerCase();
         const title = (t.title || t.label || t.name || '').trim().toLowerCase();
-        if (preferred === 'tamil') {
-            return lang === 'ta' || lang === 'tam' || lang === 'tamil' || title.includes('tamil');
-        }
-        return lang === preferred || title.includes(preferred);
+        return codes.some((code: string) => lang === code || title.includes(code));
     });
     if (match) return match.index ?? match.id ?? audioTracks.indexOf(match);
     return audioTracks[0].index ?? audioTracks[0].id ?? 0;

@@ -132,6 +132,7 @@ const PosterItem = React.memo(({
   spacing,
   showTitle = false,
   showYear = false,
+  showMeta = false,
 }: {
   item: PosterItemData;
   posterWidth: number;
@@ -139,10 +140,14 @@ const PosterItem = React.memo(({
   spacing: number;
   showTitle?: boolean;
   showYear?: boolean;
+  showMeta?: boolean;
 }) => {
   const [imgError, setImgError] = useState(false);
   const [triedTmdbFallback, setTriedTmdbFallback] = useState(false);
   const [isPressed, setIsPressed] = useState(false);
+  const [metaInfo, setMetaInfo] = useState<{ rating?: string; year?: string }>(() => ({
+    year: item.year || undefined,
+  }));
   const mountedRef = React.useRef(true);
 
   useEffect(() => {
@@ -248,6 +253,26 @@ const PosterItem = React.memo(({
     });
   };
 
+  useEffect(() => {
+    if (!showMeta || metaInfo.rating || !item.name) return;
+    let active = true;
+    posterQueue.enqueue(async () => {
+      if (!active || !mountedRef.current) return;
+      try {
+        const info = await tmdbService.getMovieFullInfo(item.name, item.year || undefined, item.type);
+        if (active && mountedRef.current && info) {
+          setMetaInfo((prev) => ({
+            rating: prev.rating || (info.imdbRating && info.imdbRating !== 'N/A' ? info.imdbRating : undefined),
+            year: prev.year || info.year || undefined,
+          }));
+        }
+      } catch {}
+    });
+    return () => {
+      active = false;
+    };
+  }, [showMeta, metaInfo.rating, item.name, item.year, item.type]);
+
   const activePoster = posterUri || (!triedTmdbFallback ? normalizedItemPoster : null);
 
   return (
@@ -279,10 +304,21 @@ const PosterItem = React.memo(({
             <SvgXml xml={DefaultPosterImgXml} />
           </View>
         )}
-
-
+        {showMeta && (metaInfo.rating || metaInfo.year) ? (
+          <View style={styles.posterMetaOverlay}>
+            {metaInfo.rating ? (
+              <View style={styles.posterRatingRow}>
+                <Ionicons name="star" size={10} color="#FFD60A" />
+                <Text style={styles.posterRatingText}>{metaInfo.rating}</Text>
+              </View>
+            ) : <View />}
+            {metaInfo.year ? (
+              <Text style={styles.posterYearText}>{metaInfo.year}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
-      {showTitle && (
+      {(showTitle || showMeta) && (
         <Text numberOfLines={2} style={[styles.posterTitle, { width: posterWidth }]}>
           {item.name}
         </Text>
@@ -330,6 +366,7 @@ interface PosterListProps {
   hideSeeAll?: boolean;
   showTitle?: boolean;
   showYear?: boolean;
+  showMeta?: boolean;
   onSeeAll?: (category: Category, title: string, language: Language) => void;
 }
 
@@ -343,6 +380,7 @@ const PosterList = ({
   hideSeeAll = false,
   showTitle = false,
   showYear = false,
+  showMeta = false,
   onSeeAll,
 }: PosterListProps) => {
   const { width, height } = useWindowDimensions();
@@ -447,6 +485,7 @@ const PosterList = ({
             spacing={spacing}
             showTitle={showTitle}
             showYear={showYear}
+            showMeta={showMeta}
           />
         )}
         keyExtractor={(item, index) => `${item.guid}-${index}`}
@@ -506,6 +545,35 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: '#101010',
     overflow: 'hidden',
+  },
+  posterMetaOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
+  },
+  posterRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  posterRatingText: {
+    color: '#FFD60A',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterYearText: {
+    color: '#E5E5EA',
+    fontSize: 10,
+    fontWeight: '600',
   },
   posterTitle: {
     marginTop: 10,

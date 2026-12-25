@@ -543,11 +543,13 @@ const SearchMovieCard = React.memo(({
   group,
   cardWidth,
   posterHeight,
+  showPosterMeta,
   onPress,
 }: {
   group: GroupedItem;
   cardWidth: number;
   posterHeight: number;
+  showPosterMeta?: boolean;
   onPress: (group: GroupedItem) => void;
 }) => {
   const [imgError, setImgError] = useState(false);
@@ -567,40 +569,65 @@ const SearchMovieCard = React.memo(({
     if (best?.poster) return best.poster;
     return globalPosterCache.get(titleKey) || null;
   });
+  const [metaInfo, setMetaInfo] = useState<{ rating?: string; year?: string }>(() => ({
+    rating: (best as any)?.rating || undefined,
+    year: group.year || undefined,
+  }));
 
   const cleanedTitle = useMemo(() => {
     return cleanMovieTitle(group.name ?? best?.title ?? '');
   }, [group.name, best?.title]);
 
   useEffect(() => {
+    const needsPoster = !best?.poster && !globalPosterCache.has(titleKey);
+    const needsMeta = Boolean(showPosterMeta && !metaInfo.rating);
+
     if (best?.poster) {
       setPosterUri(best.poster);
       globalPosterCache.set(titleKey, best.poster);
-      return;
-    }
-
-    if (globalPosterCache.has(titleKey)) {
+    } else if (globalPosterCache.has(titleKey)) {
       const cached = globalPosterCache.get(titleKey);
       if (cached) setPosterUri(cached);
-      return;
     }
+
+    if (!needsPoster && !needsMeta) return;
 
     let isMounted = true;
     posterQueue.enqueue(async () => {
       if (!isMounted) return;
       try {
-        const poster = await tmdbService.getMoviePoster(
-          group.name || best?.title || '',
-          group.year || undefined,
-          type
-        );
-        if (poster) {
-          globalPosterCache.set(titleKey, poster);
-          if (isMounted) {
-            setPosterUri(poster);
+        if (needsMeta) {
+          const info = await tmdbService.getMovieFullInfo(
+            group.name || best?.title || '',
+            group.year || undefined,
+            type
+          );
+          if (info) {
+            if (needsPoster && info.posterUrl) {
+              globalPosterCache.set(titleKey, info.posterUrl);
+              if (isMounted) setPosterUri(info.posterUrl);
+            }
+            if (isMounted && (info.imdbRating || info.year)) {
+              setMetaInfo((prev) => ({
+                rating: prev.rating || (info.imdbRating && info.imdbRating !== 'N/A' ? info.imdbRating : undefined),
+                year: prev.year || info.year || undefined,
+              }));
+            }
           }
-        } else {
-          globalPosterCache.set(titleKey, null);
+        } else if (needsPoster) {
+          const poster = await tmdbService.getMoviePoster(
+            group.name || best?.title || '',
+            group.year || undefined,
+            type
+          );
+          if (poster) {
+            globalPosterCache.set(titleKey, poster);
+            if (isMounted) {
+              setPosterUri(poster);
+            }
+          } else {
+            globalPosterCache.set(titleKey, null);
+          }
         }
       } catch {}
     });
@@ -608,7 +635,7 @@ const SearchMovieCard = React.memo(({
     return () => {
       isMounted = false;
     };
-  }, [best?.poster, group.name, group.year, type, titleKey]);
+  }, [best?.poster, group.name, group.year, best?.title, type, titleKey, showPosterMeta, metaInfo.rating]);
 
   const handlePress = useCallback(() => {
     onPress(group);
@@ -640,7 +667,25 @@ const SearchMovieCard = React.memo(({
             <SvgXml xml={DefaultPosterImgXml} width={cardWidth * 0.5} height={posterHeight * 0.4} />
           </View>
         )}
+        {showPosterMeta && (metaInfo.rating || metaInfo.year) ? (
+          <View style={styles.posterMetaOverlay}>
+            {metaInfo.rating ? (
+              <View style={styles.posterRatingRow}>
+                <Ionicons name="star" size={10} color="#FFD60A" />
+                <Text style={styles.posterRatingText}>{metaInfo.rating}</Text>
+              </View>
+            ) : <View />}
+            {metaInfo.year ? (
+              <Text style={styles.posterYearText}>{metaInfo.year}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
+      {showPosterMeta && (
+        <Text style={styles.cardMetaTitle} numberOfLines={2}>
+          {cleanedTitle}
+        </Text>
+      )}
       </Pressable>
     </Animated.View>
   );
@@ -882,6 +927,7 @@ const SearchScreen = () => {
   const searchScrollRef                           = useRef<any>(null);
   const recentScrollRef                           = useRef<any>(null);
   const [showRecentlyAdded, setShowRecentlyAdded] = useState(false);
+  const [showPosterMeta, setShowPosterMeta] = useState(false);
   const [recentlyAddedMovies, setRecentlyAddedMovies] = useState<GroupedItem[]>(() => {
     try {
       const raw = storageService.getItem('tamilmv:recently_added');
@@ -1741,6 +1787,34 @@ const SearchScreen = () => {
                 style={[
                   styles.headerSearchIconBtn,
                   {
+                    backgroundColor: showPosterMeta
+                      ? theme.primary
+                      : 'rgba(255, 255, 255, 0.07)',
+                    borderColor: showPosterMeta
+                      ? theme.primary
+                      : (theme.cardBorder || 'rgba(255, 255, 255, 0.14)'),
+                  },
+                ]}
+                onPress={async () => {
+                  if (await isHapticsSupported()) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }
+                  setShowPosterMeta((prev) => !prev);
+                }}
+                activeOpacity={0.75}
+                accessibilityLabel={showPosterMeta ? 'Hide IMDb rating and year' : 'Show IMDb rating and year'}
+              >
+                <Ionicons
+                  name={showPosterMeta ? 'information-circle' : 'information-circle-outline'}
+                  size={18}
+                  color={showPosterMeta ? '#000000' : (theme.primaryLight || theme.primary)}
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.headerSearchIconBtn,
+                  {
                     backgroundColor: (showSearchBar || query.trim().length > 0)
                       ? theme.primary
                       : 'rgba(255, 255, 255, 0.07)',
@@ -1896,6 +1970,7 @@ const SearchScreen = () => {
                           group={group}
                           cardWidth={cardWidth}
                           posterHeight={posterHeight}
+                          showPosterMeta={showPosterMeta}
                           onPress={handleCardPress}
                         />
                       ))}
@@ -1913,6 +1988,7 @@ const SearchScreen = () => {
                           group={group}
                           cardWidth={cardWidth}
                           posterHeight={posterHeight}
+                          showPosterMeta={showPosterMeta}
                           onPress={handleCardPress}
                         />
                       ))}
@@ -1994,9 +2070,9 @@ const SearchScreen = () => {
         >
           {isLoadingRecent && recentlyAddedMovies.length === 0 ? (
             <View style={styles.catalogLoadingContainer}>
-              <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
+              <Animated.View style={[styles.loadingPulseCircle, pulseAnimStyle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
                 <ActivityIndicator color={theme.primary} size="large" />
-              </View>
+              </Animated.View>
               <Text style={styles.catalogLoadingTitle}>Loading Recently Added</Text>
               <Text style={styles.catalogLoadingText}>
                 Fetching latest releases across Kollywood, Hollywood & Web Series…
@@ -2068,6 +2144,7 @@ const SearchScreen = () => {
                           group={group}
                           cardWidth={cardWidth}
                           posterHeight={posterHeight}
+                          showPosterMeta={showPosterMeta}
                           onPress={handleCardPress}
                         />
                       ))}
@@ -2085,6 +2162,7 @@ const SearchScreen = () => {
                           group={group}
                           cardWidth={cardWidth}
                           posterHeight={posterHeight}
+                          showPosterMeta={showPosterMeta}
                           onPress={handleCardPress}
                         />
                       ))}
@@ -2217,9 +2295,9 @@ const SearchScreen = () => {
             {/* Loading / Grid / Empty View */}
             {isLoadingAddons && addonMovies.length === 0 ? (
               <View style={styles.catalogLoadingContainer}>
-                <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
+                <Animated.View style={[styles.loadingPulseCircle, pulseAnimStyle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
                   <ActivityIndicator color={theme.primary} size="large" />
-                </View>
+                </Animated.View>
                 <Text style={styles.catalogLoadingTitle}>Loading Addon Movies</Text>
                 <Text style={styles.catalogLoadingText}>
                   Fetching titles from {availableCatalogs[selectedCatalogIdx]?.addonName || 'installed addons'}…
@@ -2234,6 +2312,7 @@ const SearchScreen = () => {
                       group={group}
                       cardWidth={cardWidth}
                       posterHeight={posterHeight}
+                      showPosterMeta={showPosterMeta}
                       onPress={handleCardPress}
                     />
                   ))}
@@ -2347,6 +2426,22 @@ const SearchScreen = () => {
                 </Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TouchableOpacity
+                  style={[
+                    styles.ottHeaderSearchBtn,
+                    showPosterMeta && { backgroundColor: activeOtt.accentColor, borderColor: activeOtt.accentColor },
+                  ]}
+                  onPress={() => setShowPosterMeta((prev) => !prev)}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel={showPosterMeta ? 'Hide IMDb rating and year' : 'Show IMDb rating and year'}
+                >
+                  <Ionicons
+                    name={showPosterMeta ? 'information-circle' : 'information-circle-outline'}
+                    size={17}
+                    color={showPosterMeta && (activeOtt.key === 'hulu' || activeOtt.key === 'appletv') ? '#000000' : '#ffffff'}
+                  />
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.ottHeaderSearchBtn,
@@ -2520,9 +2615,9 @@ const SearchScreen = () => {
             {ottViewMode === 'categories' ? (
               isLoadingOtt && ottCategorySections.length === 0 ? (
                 <View style={styles.catalogLoadingContainer}>
-                  <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: activeOtt.borderColor }]}>
+                  <Animated.View style={[styles.loadingPulseCircle, pulseAnimStyle, { backgroundColor: theme.iconBg, borderColor: activeOtt.borderColor }]}>
                     <ActivityIndicator color={activeOtt.accentColor} size="large" />
-                  </View>
+                  </Animated.View>
                   <Text style={styles.catalogLoadingTitle}>Loading {activeOtt.name}</Text>
                   <Text style={styles.catalogLoadingText}>
                     Curating categories for {activeOtt.name}…
@@ -2568,10 +2663,25 @@ const SearchScreen = () => {
                                     <SvgXml xml={DefaultPosterImgXml} width={36} height={36} />
                                   </View>
                                 )}
+                                {showPosterMeta && ((best as any)?.rating || item.year) ? (
+                                  <View style={styles.posterMetaOverlay}>
+                                    {(best as any)?.rating ? (
+                                      <View style={styles.posterRatingRow}>
+                                        <Ionicons name="star" size={10} color="#FFD60A" />
+                                        <Text style={styles.posterRatingText}>{(best as any).rating}</Text>
+                                      </View>
+                                    ) : <View />}
+                                    {item.year ? (
+                                      <Text style={styles.posterYearText}>{item.year}</Text>
+                                    ) : null}
+                                  </View>
+                                ) : null}
                               </View>
-                              <Text style={styles.swimlaneCardTitle} numberOfLines={2}>
-                                {item.name}
-                              </Text>
+                              {showPosterMeta && (
+                                <Text style={styles.swimlaneCardTitle} numberOfLines={2}>
+                                  {item.name}
+                                </Text>
+                              )}
                             </TouchableOpacity>
                           );
                         }}
@@ -2598,9 +2708,9 @@ const SearchScreen = () => {
               )
             ) : isLoadingOtt && ottItems.length === 0 ? (
               <View style={styles.catalogLoadingContainer}>
-                <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: activeOtt.borderColor }]}>
+                <Animated.View style={[styles.loadingPulseCircle, pulseAnimStyle, { backgroundColor: theme.iconBg, borderColor: activeOtt.borderColor }]}>
                   <ActivityIndicator color={activeOtt.accentColor} size="large" />
-                </View>
+                </Animated.View>
                 <Text style={styles.catalogLoadingTitle}>
                   Loading {activeOtt.name} {ottType === 'tv' ? 'Series' : 'Movies'}
                 </Text>
@@ -2622,6 +2732,7 @@ const SearchScreen = () => {
                       group={group}
                       cardWidth={cardWidth}
                       posterHeight={posterHeight}
+                      showPosterMeta={showPosterMeta}
                       onPress={handleCardPress}
                     />
                   ))}
@@ -3530,6 +3641,40 @@ const styles = StyleSheet.create({
     backgroundColor: '#141414',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  posterMetaOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+  },
+  posterRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  posterRatingText: {
+    color: '#FFD60A',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterYearText: {
+    color: '#E5E5EA',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  cardMetaTitle: {
+    marginTop: 5,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#E5E5EA',
+    lineHeight: 15,
   },
   posterImage: {
     width: '100%',
