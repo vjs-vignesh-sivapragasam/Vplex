@@ -100,13 +100,13 @@ jobs:
           export GRADLE_OPTS="-Dorg.gradle.jvmargs=\"-Xmx4096m -XX:MaxMetaspaceSize=1024m\""
           if [ "$UNSIGNED_BUILD" = "true" ]; then
             echo "📦 Building unsigned release APK"
-            ./gradlew assembleRelease -Pandroid.overridePathCheck=true -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+            ./gradlew assembleRelease -Pandroid.overridePathCheck=true -PreactNativeArchitectures=arm64-v8a
             BUILD_OUTPUT="app/build/outputs/apk/release"
           else
             echo "📦 Building signed release APK"
             ./gradlew assembleRelease \
               -Pandroid.overridePathCheck=true \
-              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+              -PreactNativeArchitectures=arm64-v8a \
               -Pandroid.injected.signing.store.file=$KEYSTORE_FILE \
               -Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD \
               -Pandroid.injected.signing.key.alias=$KEYSTORE_ALIAS \
@@ -133,46 +133,14 @@ jobs:
               echo "❌ Error: APK size is suspiciously small ($APK_SIZE bytes)"
               exit 1
             fi
-            ln -sf "$APK_NAME" "../latest-release.apk"
           else
             echo "❌ Failed to create release APK"
             exit 1
           fi
 
-      - name: Build Android App Bundle
-        run: |
-          set -e
-          set -o pipefail
-
-          cd android
-          export GRADLE_OPTS="-Dorg.gradle.jvmargs=\"-Xmx4096m -XX:MaxMetaspaceSize=1024m\""
-          if [ "$UNSIGNED_BUILD" = "true" ]; then
-            ./gradlew bundleRelease -Pandroid.overridePathCheck=true -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-          else
-            ./gradlew bundleRelease \
-              -Pandroid.overridePathCheck=true \
-              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-              -Pandroid.injected.signing.store.file=$KEYSTORE_FILE \
-              -Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD \
-              -Pandroid.injected.signing.key.alias=$KEYSTORE_ALIAS \
-              -Pandroid.injected.signing.key.password=$KEYSTORE_KEY_PASSWORD
-          fi
-
-          if [ -f "app/build/outputs/bundle/release/app-release.aab" ]; then
-            AAB_NAME="${APP_NAME}_v${APP_VERSION}_release.aab"
-            cp "app/build/outputs/bundle/release/app-release.aab" "../$AAB_NAME"
-            echo "✅ App Bundle created: $AAB_NAME"
-            ln -sf "$AAB_NAME" "../latest-release.aab"
-          else
-            echo "❌ Failed to create App Bundle"
-            exit 1
-          fi
-
-      - name: Upload Android artifacts
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: android-release-${{ env.APP_NAME }}-v${{ env.APP_VERSION }}
           path: |
-            *.apk
-            *.aab
-            android/app/build/outputs/**/*
+            *_release.apk
