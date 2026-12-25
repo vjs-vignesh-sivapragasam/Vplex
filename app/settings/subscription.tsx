@@ -248,16 +248,46 @@ export default function SubscriptionScreen() {
     const activeEmail = (subState.email || '').trim();
     setIsActivating(true);
     try {
-      await subscriptionService.activateSubscription({
+      const res = await subscriptionService.submitPendingPayment({
         username: activeUsername,
         email: activeEmail,
-        transactionRef: transactionRef.trim() || undefined,
+        transactionRef,
         promoCode: promoFeedback?.ok ? promoCode.trim().toUpperCase() : undefined,
         discountAmountInr: discountAmount,
         finalAmountInr: finalAmount,
       });
+      if (!res.ok) {
+        setFormError(res.error || 'Please enter a valid UPI Transaction ID / UTR.');
+        return;
+      }
       setAwaitingPaymentConfirm(false);
-      showToast('Monthly subscription activated! Enjoy unlimited streaming & offline downloads.');
+      showToast('UTR submitted! Your payment is pending verification.');
+    } finally {
+      setIsActivating(false);
+    }
+  };
+
+  const handleCheckApprovalStatus = async () => {
+    await triggerHaptic();
+    setFormError(null);
+    setIsActivating(true);
+    try {
+      await subscriptionService.syncDeviceStatus();
+      if (subscriptionService.isSubscribedActive()) {
+        showToast('Subscription approved and activated!');
+        return;
+      }
+      const activeEmail = (subState.email || '').trim();
+      if (activeEmail) {
+        const res = await subscriptionService.restoreByEmail(activeEmail);
+        if (res.found) {
+          showToast(res.message);
+        } else {
+          showToast(res.message);
+        }
+      } else {
+        showToast('Still pending verification. Please check again shortly.');
+      }
     } finally {
       setIsActivating(false);
     }
@@ -286,6 +316,7 @@ export default function SubscriptionScreen() {
 
   const isSubscribed = subscriptionService.isSubscribedActive();
   const isTrial = subscriptionService.isTrialActive();
+  const isPending = subState.status === 'pending' && !isSubscribed;
   const statusLabel = subscriptionService.getSubscriptionRemainingLabel();
   const canGoBack = subscriptionService.hasAccess();
   const accentColor = theme.primary || '#FFB800';
@@ -331,11 +362,15 @@ export default function SubscriptionScreen() {
             {
               backgroundColor: isSubscribed
                 ? 'rgba(52, 211, 153, 0.14)'
+                : isPending
+                ? 'rgba(96, 165, 250, 0.16)'
                 : isTrial
                 ? 'rgba(255, 184, 0, 0.14)'
                 : 'rgba(255, 69, 58, 0.16)',
               borderColor: isSubscribed
                 ? 'rgba(52, 211, 153, 0.35)'
+                : isPending
+                ? 'rgba(96, 165, 250, 0.40)'
                 : isTrial
                 ? 'rgba(255, 184, 0, 0.35)'
                 : 'rgba(255, 69, 58, 0.35)',
@@ -345,7 +380,7 @@ export default function SubscriptionScreen() {
           <Text
             style={[
               styles.statusPillText,
-              { color: isSubscribed ? '#34D399' : isTrial ? '#FFB800' : '#FF453A' },
+              { color: isSubscribed ? '#34D399' : isPending ? '#60A5FA' : isTrial ? '#FFB800' : '#FF453A' },
             ]}
           >
             {statusLabel}
@@ -482,6 +517,28 @@ export default function SubscriptionScreen() {
               entering={FadeInDown.delay(220).duration(340)}
               style={styles.formCard}
             >
+              {isPending && (
+                <View style={[styles.confirmBox, { marginTop: 0, marginBottom: 14, borderColor: 'rgba(96, 165, 250, 0.35)', backgroundColor: 'rgba(96, 165, 250, 0.08)' }]}>
+                  <Text style={[styles.confirmTitle, { color: '#60A5FA' }]}>Payment Pending Verification</Text>
+                  <Text style={styles.confirmSub}>
+                    {subState.transactionRef
+                      ? `Submitted UTR: ${subState.transactionRef}. Once verified in Google Pay, tap below to unlock.`
+                      : 'Your payment is awaiting verification. Once approved, tap below to unlock.'}
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.confirmBtn, { backgroundColor: '#60A5FA' }]}
+                    onPress={handleCheckApprovalStatus}
+                    disabled={isActivating}
+                    activeOpacity={0.85}
+                  >
+                    {isActivating ? (
+                      <ActivityIndicator size="small" color="#09090B" />
+                    ) : (
+                      <Text style={styles.confirmBtnText}>Check Approval Status</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
               <Text style={styles.sectionLabel}>SUBSCRIPTION PAYMENT</Text>
 
               <View style={styles.inputGroup}>
@@ -626,7 +683,7 @@ export default function SubscriptionScreen() {
                 <Animated.View entering={FadeInUp.springify().damping(15)} style={styles.confirmBox}>
                   <Text style={styles.confirmTitle}>Completed payment in Google Pay?</Text>
                   <Text style={styles.confirmSub}>
-                    Enter your UPI Transaction ID / UTR (optional) and tap below to unlock your subscription.
+                    Enter your 12-digit UPI Transaction ID / UTR from Google Pay and submit for verification.
                   </Text>
                   <View
                     style={[
@@ -638,7 +695,7 @@ export default function SubscriptionScreen() {
                     <Ionicons name="receipt-outline" size={18} color="#9CA3AF" style={styles.inputIcon} />
                     <TextInput
                       style={styles.input}
-                      placeholder="UPI Transaction Ref / UTR"
+                      placeholder="UPI Transaction Ref / UTR (Required)"
                       placeholderTextColor="#6B7280"
                       value={transactionRef}
                       onChangeText={setTransactionRef}
@@ -656,7 +713,7 @@ export default function SubscriptionScreen() {
                     {isActivating ? (
                       <ActivityIndicator size="small" color="#09090B" />
                     ) : (
-                      <Text style={styles.confirmBtnText}>Verify & Activate Subscription</Text>
+                      <Text style={styles.confirmBtnText}>Submit UTR for Verification</Text>
                     )}
                   </TouchableOpacity>
                 </Animated.View>

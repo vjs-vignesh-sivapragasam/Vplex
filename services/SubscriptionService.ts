@@ -299,8 +299,36 @@ class SubscriptionService {
           : this.state.trialEndsAt;
 
       const nowMs = Date.now();
-      const shouldActivate = remoteSubscribed && !this.isSubscribedActive();
+      let shouldActivate = remoteSubscribed && !this.isSubscribedActive();
       const shouldDeactivate = !remoteSubscribed && this.state.status === 'active';
+      let remoteSubRow: any = null;
+
+      // Also check subscriptionDetails when pending or awaiting admin approval
+      if (this.state.status === 'pending' || (!shouldActivate && this.state.supabaseRowId)) {
+        try {
+          const subQuery = this.state.supabaseRowId
+            ? `${cfg.url}/rest/v1/subscriptionDetails?id=eq.${encodeURIComponent(this.state.supabaseRowId)}&limit=1`
+            : `${cfg.url}/rest/v1/subscriptionDetails?device_id=eq.${encodeURIComponent(this.state.deviceId)}&status=eq.active&order=expires_at.desc&limit=1`;
+          const subRes = await fetch(subQuery, {
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`,
+              Accept: 'application/json',
+              'Cache-Control': 'no-cache',
+            },
+          });
+          if (subRes.ok) {
+            const subRows = await subRes.json();
+            if (Array.isArray(subRows) && subRows[0] && subRows[0].status === 'active') {
+              const rowExp = subRows[0].expires_at ? new Date(subRows[0].expires_at).getTime() : 0;
+              if (!rowExp || rowExp > nowMs) {
+                remoteSubRow = subRows[0];
+                shouldActivate = true;
+              }
+            }
+          }
+        } catch {}
+      }
 
       if (
         remoteBlocked !== Boolean(this.state.isBlocked) ||
@@ -308,6 +336,18 @@ class SubscriptionService {
         shouldActivate ||
         shouldDeactivate
       ) {
+        const nextExpiresAt =
+          remoteSubRow?.expires_at && new Date(remoteSubRow.expires_at).getTime() > nowMs
+            ? new Date(remoteSubRow.expires_at).getTime()
+            : this.computeNextExpiry(nowMs);
+        const nextSubscribedAt = remoteSubRow?.subscribed_at
+          ? new Date(remoteSubRow.subscribed_at).getTime()
+          : this.state.subscribedAt || nowMs;
+
+        if (remoteSubRow && !remoteSubscribed && this.state.username && this.state.email) {
+          this.syncDeviceSubscriptionFields(this.state.username, this.state.email).catch(() => {});
+        }
+
         this.saveState({
           ...this.state,
           isBlocked: remoteBlocked,
@@ -315,8 +355,8 @@ class SubscriptionService {
           ...(shouldActivate
             ? {
                 status: 'active' as SubscriptionStatus,
-                subscribedAt: this.state.subscribedAt || nowMs,
-                expiresAt: this.state.expiresAt || nowMs + MONTHLY_DURATION_MS,
+                subscribedAt: nextSubscribedAt,
+                expiresAt: nextExpiresAt,
               }
             : shouldDeactivate
             ? {
@@ -763,10 +803,21 @@ class SubscriptionService {
     return `${days}d ${hours}h ${mins}m`;
   }
 
+  private computeNextExpiry(now: number, durationMs = MONTHLY_DURATION_MS): number {
+    const baseTime =
+      this.state.status === 'active' && this.state.expiresAt && this.state.expiresAt > now
+        ? this.state.expiresAt
+        : now;
+    return baseTime + durationMs;
+  }
+
   public getSubscriptionRemainingLabel(): string {
     if (this.isSubscribedActive() && this.state.expiresAt) {
       const ms = Math.max(0, this.state.expiresAt - Date.now());
       return `${this.formatRemainingDuration(ms)} left`;
+    }
+    if (this.state.status === 'pending') {
+      return 'Pending Verification';
     }
     const trialMs = this.getTrialRemainingMs();
     if (trialMs <= 0) return `Expired • ₹${this.remoteConfig.monthlyPriceInr}/mo`;
@@ -1027,7 +1078,7 @@ class SubscriptionService {
     const now = Date.now();
     const isFree = params.finalAmountInr <= 0;
     const status: SubscriptionStatus = isFree ? 'active' : 'pending';
-    const expiresAt = isFree ? now + MONTHLY_DURATION_MS : undefined;
+    const expiresAt = isFree ? this.computeNextExpiry(now) : undefined;
     const basePrice = this.remoteConfig.monthlyPriceInr;
 
     let rowId = this.state.supabaseRowId;
@@ -1101,6 +1152,107 @@ class SubscriptionService {
     return { rowId, syncedToSupabase };
   }
 
+  public async submitPendingPayment(params: {
+    username: string;
+    email: string;
+    transactionRef: string;
+    promoCode?: string;
+    discountAmountInr: number;
+    finalAmountInr: number;
+  }): Promise<{ ok: boolean; syncedToSupabase: boolean; error?: string }> {
+    const cleanRef = (params.transactionRef || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z0-9]{8,35}$/.test(cleanRef)) {
+      return {
+        ok: false,
+        syncedToSupabase: false,
+        error: 'Enter a valid UPI Transaction ID / UTR (at least 8 letters/digits).',
+      };
+    }
+
+    const basePrice = this.remoteConfig.monthlyPriceInr;
+    let syncedToSupabase = false;
+    let rowId = this.state.supabaseRowId;
+    const cfg = this.getSupabaseConfig();
+
+    if (cfg) {
+      try {
+        if (rowId) {
+          const res = await fetch(
+            `${cfg.url}/rest/v1/subscriptionDetails?id=eq.${encodeURIComponent(rowId)}`,
+            {
+              method: 'PATCH',
+              headers: {
+                apikey: cfg.anonKey,
+                Authorization: `Bearer ${cfg.anonKey}`,
+                'Content-Type': 'application/json',
+                Prefer: 'return=representation',
+              },
+              body: JSON.stringify({
+                status: 'pending',
+                transaction_ref: cleanRef,
+                subscribed_at: null,
+                expires_at: null,
+              }),
+            }
+          );
+          if (res.ok) syncedToSupabase = true;
+        } else {
+          const res = await fetch(`${cfg.url}/rest/v1/subscriptionDetails`, {
+            method: 'POST',
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            },
+            body: JSON.stringify({
+              username: params.username.trim(),
+              email: params.email.trim().toLowerCase(),
+              device_id: this.state.deviceId,
+              plan_name: 'Monthly Plan',
+              base_amount_inr: basePrice,
+              discount_amount_inr: params.discountAmountInr,
+              final_amount_inr: params.finalAmountInr,
+              promo_code: params.promoCode ? params.promoCode.trim().toUpperCase() : null,
+              upi_id: this.remoteConfig.upiId,
+              payment_method: 'gpay',
+              transaction_ref: cleanRef,
+              status: 'pending',
+              trial_started_at: new Date(this.state.trialStartedAt).toISOString(),
+              trial_ends_at: new Date(this.state.trialEndsAt).toISOString(),
+              subscribed_at: null,
+              expires_at: null,
+            }),
+          });
+          if (res.ok) {
+            const rows = await res.json();
+            if (Array.isArray(rows) && rows[0]?.id) {
+              rowId = rows[0].id;
+            }
+            syncedToSupabase = true;
+          }
+        }
+      } catch (e) {
+        console.warn('[SubscriptionService] Failed to submit pending UTR:', e);
+      }
+    }
+
+    this.saveState({
+      ...this.state,
+      username: params.username.trim(),
+      email: params.email.trim().toLowerCase(),
+      promoCode: params.promoCode ? params.promoCode.trim().toUpperCase() : undefined,
+      baseAmountInr: basePrice,
+      discountAmountInr: params.discountAmountInr,
+      finalAmountInr: params.finalAmountInr,
+      transactionRef: cleanRef,
+      supabaseRowId: rowId,
+      status: 'pending',
+    });
+
+    return { ok: true, syncedToSupabase };
+  }
+
   public async activateSubscription(params: {
     username: string;
     email: string;
@@ -1111,7 +1263,7 @@ class SubscriptionService {
     finalAmountInr: number;
   }): Promise<{ syncedToSupabase: boolean }> {
     const now = Date.now();
-    const expiresAt = now + MONTHLY_DURATION_MS;
+    const expiresAt = this.computeNextExpiry(now);
     const basePrice = this.remoteConfig.monthlyPriceInr;
     let syncedToSupabase = false;
     let rowId = this.state.supabaseRowId;
@@ -1229,6 +1381,27 @@ class SubscriptionService {
       }
       const rows = await res.json();
       if (!Array.isArray(rows) || rows.length === 0) {
+        // Also check if there is a pending payment awaiting admin approval
+        try {
+          const pendingUrl = `${cfg.url}/rest/v1/subscriptionDetails?email=eq.${encodeURIComponent(normalized)}&status=eq.pending&order=created_at.desc&limit=1`;
+          const pendingRes = await fetch(pendingUrl, {
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`,
+              Accept: 'application/json',
+            },
+          });
+          if (pendingRes.ok) {
+            const pRows = await pendingRes.json();
+            if (Array.isArray(pRows) && pRows.length > 0) {
+              const utrText = pRows[0].transaction_ref ? ` (UTR: ${pRows[0].transaction_ref})` : '';
+              return {
+                found: false,
+                message: `Your payment${utrText} is still pending verification. Please wait for approval.`,
+              };
+            }
+          }
+        } catch {}
         return { found: false, message: 'No active subscription found for this email.' };
       }
 
