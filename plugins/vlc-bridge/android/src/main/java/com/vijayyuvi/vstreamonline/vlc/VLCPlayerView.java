@@ -36,6 +36,7 @@ public class VLCPlayerView extends FrameLayout {
     private String resizeMode = "contain";
     private boolean hasLoaded = false;
     private boolean viewsAttached = false;
+    private boolean pendingPlay = false;
     private volatile boolean isReleased = false;
     private long lastProgressDispatchTime = 0;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -77,6 +78,10 @@ public class VLCPlayerView extends FrameLayout {
             viewsAttached = true;
             ensureSubtitleSurfaceOnTop();
             applyResizeMode();
+            if (pendingPlay && !isPaused && currentUrl != null && !currentUrl.isEmpty()) {
+                pendingPlay = false;
+                mediaPlayer.play();
+            }
         } catch (Throwable e) {
             e.printStackTrace();
             emitError("Failed to attach VLC video views: " + e.getMessage());
@@ -204,8 +209,9 @@ public class VLCPlayerView extends FrameLayout {
             }
 
             media.setHWDecoderEnabled(true, false);
-            media.addOption(":network-caching=3000");
+            media.addOption(":network-caching=5000");
             media.addOption(":live-caching=3000");
+            media.addOption(":http-reconnect");
             mediaPlayer.setMedia(media);
             media.release();
 
@@ -214,7 +220,14 @@ public class VLCPlayerView extends FrameLayout {
             applyResizeMode();
 
             if (!isPaused) {
-                mediaPlayer.play();
+                if (viewsAttached) {
+                    pendingPlay = false;
+                    mediaPlayer.play();
+                } else {
+                    pendingPlay = true;
+                }
+            } else {
+                pendingPlay = false;
             }
         } catch (Throwable e) {
             e.printStackTrace();
@@ -374,6 +387,9 @@ public class VLCPlayerView extends FrameLayout {
         try {
             ArrayList<SurfaceView> surfaces = new ArrayList<>();
             collectSurfaceViews(videoLayout, surfaces);
+            if (!surfaces.isEmpty()) {
+                surfaces.get(0).setZOrderMediaOverlay(true);
+            }
             if (surfaces.size() >= 2) {
                 SurfaceView subtitleSurface = surfaces.get(1);
                 subtitleSurface.setZOrderMediaOverlay(true);

@@ -8,6 +8,7 @@ import {
   getActiveStreamingClient,
   resolveStreamingServerClient,
 } from '@/clients/stremio';
+import { ensureEmbeddedServerRunning } from '@/utils/StremioServerManager';
 
 // Helper to keep the device screen awake during active downloads so iOS does not suspend them
 let isKeepAwakeActive = false;
@@ -843,6 +844,7 @@ class DownloadManager {
     poster: string;
     fileName: string;
     streamUrl: string;
+    magnetUrl?: string;
     fileLength?: number;
   }): Promise<DownloadItem> {
     this.ensureLoaded();
@@ -850,7 +852,8 @@ class DownloadManager {
     const id = `${params.infoHash}_${params.fileIdx}`;
     let item = this.inMemoryDownloads.find((d) => d.id === id);
 
-    const sanitizedFileName = (params.fileName || `${params.title}.mp4`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const rawSanitized = (params.fileName || `${params.title}.mp4`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const sanitizedFileName = rawSanitized.length > 120 ? rawSanitized.slice(-120) : rawSanitized;
     const targetFile = new File(downloadsDir, `${id}_${sanitizedFileName}`);
 
     if (!item) {
@@ -892,6 +895,10 @@ class DownloadManager {
 
     this.stopTracking(id);
 
+    if (Platform.OS !== 'web') {
+      await ensureEmbeddedServerRunning(8000).catch(() => false);
+    }
+
     const client = await resolveStreamingServerClient();
     let isOnline = await client.isServerOnline(2000);
 
@@ -921,8 +928,11 @@ class DownloadManager {
     // Update streamUrl with resolved active server
     const activeStreamUrl = (params.streamUrl && params.streamUrl.startsWith('http') && params.streamUrl.includes(params.infoHash))
       ? params.streamUrl
-      : await client.getStreamingURL(params.infoHash, params.fileIdx);
+      : await client.getStreamingURL(params.infoHash, params.fileIdx, params.magnetUrl);
     item.streamUrl = activeStreamUrl;
+
+    // Pre-warm torrent engine so peer discovery starts before OkHttp readTimeout
+    await client.getTorrentFiles(params.infoHash, 10000, params.magnetUrl).catch(() => {});
 
     // Check initial torrent stats
     try {
@@ -1039,7 +1049,7 @@ class DownloadManager {
           } else {
             item!.status = 'error';
             item!.statusDetail = lower.includes('connect') ? `Server unreachable (${client.getBaseURL()})` : msg;
-            item!.errorMessage = msg;
+            item!.errorMessage = `Internal download failed (${client.getBaseURL()}): ${msg}`;
           }
           this.notifyListeners();
           this.persistDownloadsImmediately();
@@ -1063,7 +1073,8 @@ class DownloadManager {
     const id = params.id;
     let item = this.inMemoryDownloads.find((d) => d.id === id);
 
-    const sanitizedFileName = (params.fileName || `${params.title}.mp4`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const rawSanitized = (params.fileName || `${params.title}.mp4`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const sanitizedFileName = rawSanitized.length > 120 ? rawSanitized.slice(-120) : rawSanitized;
     const targetFile = new File(downloadsDir, `${id}_${sanitizedFileName}`);
 
     // If starting a fresh download and an older partial/stale file exists on disk, clean it up
@@ -1182,7 +1193,10 @@ class DownloadManager {
 
     if (isGoogleVideo && !directUrl.includes('ratebypass=yes')) {
       try {
-        const isEngineUp = await youTubeService.pingEngine(1500);
+        if (Platform.OS !== 'web') {
+          await ensureEmbeddedServerRunning(4000).catch(() => false);
+        }
+        const isEngineUp = await youTubeService.pingEngine(2500);
         if (isEngineUp) {
           const base = youTubeService.getActiveBaseUrl();
           targetDownloadUrl = `${base}/yt/proxy-stream?url=${encodeURIComponent(directUrl)}`;
@@ -1282,6 +1296,7 @@ class DownloadManager {
 
             if (fallbackUrl !== targetDownloadUrl) {
               console.log('[DownloadService] Primary download stream failed, attempting fallback URL:', fallbackUrl);
+              try { if (targetFile.exists) targetFile.delete(); } catch {}
               const retrySpeedTracker = new DownloadSpeedTracker(item!.downloadedBytes);
 
               const retryTask = new DownloadTask(fallbackUrl, targetFile, {
@@ -1348,6 +1363,7 @@ class DownloadManager {
               const base = youTubeService.getActiveBaseUrl();
               const engineDlUrl = `${base}/yt/download?v=${encodeURIComponent(ytId)}&type=${ext === 'mp3' ? 'audio' : 'video'}&itag=${itag}`;
               console.log('[DownloadService] Trying local engine /yt/download fallback:', engineDlUrl);
+              try { if (targetFile.exists) targetFile.delete(); } catch {}
               const engTracker = new DownloadSpeedTracker(item!.downloadedBytes);
               const engTask = new DownloadTask(engineDlUrl, targetFile, {
                 sessionType: 'foreground',

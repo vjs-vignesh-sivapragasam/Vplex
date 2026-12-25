@@ -65,46 +65,53 @@ interface CategoryConfig {
 
 const CATEGORY_MAP: Record<string, CategoryConfig> = {
   All: {
-    query: 'trending',
-    sp: 'CAMSBAgDEAE%253D', // This week's top trending & viral videos
-    refreshSp: 'CAMSBAgCEAE%253D', // Today's trending / newly viral videos (updates daily)
+    query: 'latest viral videos today',
+    sp: 'CAMSBAgCEAE=', // Today's top trending & viral videos
+    refreshSp: 'CAI=', // Latest upload date (live fresh feed)
   },
   'Today Tamil Live News': {
     query: 'today tamil live news',
-    sp: 'EgJAAQ%253D%253D', // Live filter / today live streams
-    refreshSp: 'CAI%253D',
+    sp: 'EgJAAQ==', // Live filter / today live streams
+    refreshSp: 'CAI=',
   },
   Trending: {
-    query: 'trending',
-    sp: 'CAMSBAgCEAE%253D', // Today's top trending videos
-    refreshSp: 'CAMSBAgDEAE%253D', // This week's trending
+    query: 'trending today',
+    sp: 'CAMSBAgCEAE=', // Today's top trending videos
+    refreshSp: 'CAMSBAgDEAE=', // This week's trending
   },
   'Tamil Movies': {
     query: 'latest tamil movies 2026',
+    sp: 'CAI=',
   },
   Trailers: {
     query: 'latest official trailers',
-    sp: 'CAMSBAgDEAE%253D',
+    sp: 'CAMSBAgCEAE=',
+    refreshSp: 'CAI=',
   },
   Music: {
     query: 'new trending songs',
-    sp: 'CAMSBAgDEAE%253D',
+    sp: 'CAMSBAgCEAE=',
+    refreshSp: 'CAI=',
   },
   News: {
     query: 'latest breaking news today',
-    sp: 'CAMSBAgCEAE%253D',
+    sp: 'EgJAAQ==',
+    refreshSp: 'CAI=',
   },
   Comedy: {
     query: 'trending comedy videos',
-    sp: 'CAMSBAgDEAE%253D',
+    sp: 'CAMSBAgDEAE=',
+    refreshSp: 'CAI=',
   },
   Podcasts: {
     query: 'popular podcasts',
-    sp: 'CAMSBAgDEAE%253D',
+    sp: 'CAMSBAgDEAE=',
+    refreshSp: 'CAI=',
   },
   Gaming: {
     query: 'trending gaming videos',
-    sp: 'CAMSBAgDEAE%253D',
+    sp: 'CAMSBAgCEAE=',
+    refreshSp: 'CAI=',
   },
 };
 
@@ -514,14 +521,14 @@ export default function YouTubeScreen() {
           }
         }
 
-        // Apply "Latest videos at top" sort parameter (CAI%253D) if selected
+        // Apply "Latest videos at top" sort parameter (CAI=) if selected
         if (sortBy === 'latest') {
           if (!sp || sp.includes('CAMSBAg')) {
-            sp = 'CAI%253D';
+            sp = 'CAI=';
           }
         } else if (sortBy === 'views') {
           if (!sp || sp.includes('CAMSBAg')) {
-            sp = 'CAM%253D';
+            sp = 'CAM=';
           }
         }
 

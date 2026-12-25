@@ -80,14 +80,14 @@ function pickMuxedFormat(formats: YouTubeVideoDetails['formats'] | undefined, ta
     );
   }
 
-  const cleanQuality = targetQuality.replace(/D/g, '') || '480';
+  const cleanQuality = targetQuality.replace(/\D/g, '') || '480';
   const exact = progressiveList.find((f) => f.quality && f.quality.includes(cleanQuality));
   if (exact) return exact;
 
   const targetNum = parseInt(cleanQuality, 10) || 480;
   const sorted = [...progressiveList].sort((a, b) => {
-    const numA = parseInt((a.quality.match(/d+/) || ['360'])[0], 10);
-    const numB = parseInt((b.quality.match(/d+/) || ['360'])[0], 10);
+    const numA = parseInt((a.quality.match(/\d+/) || ['360'])[0], 10);
+    const numB = parseInt((b.quality.match(/\d+/) || ['360'])[0], 10);
     return Math.abs(numA - targetNum) - Math.abs(numB - targetNum);
   });
   return sorted[0];

@@ -629,16 +629,20 @@ class YouTubeService {
     const liveStream = this.liveStreamMap.get(videoId);
 
     // 1. Ensure the embedded engine on 11470 is booting/running on mobile
-    if (Platform.OS !== 'web') {
-      ensureEmbeddedServerRunning().catch(() => {});
+    if (Platform.OS !== 'web' && !this.activeBaseUrl) {
+      await ensureEmbeddedServerRunning(4000).catch(() => false);
     }
 
-    // 2. Check active or candidate local engines (port 11470, 11472, or PC LAN IP)
-    const localCandidates = getEngineCandidates();
-    for (const baseUrl of localCandidates.slice(0, 3)) {
+    // 2. Query the resolved engine (or race local candidates) with enough time for cold-start /yt/info
+    const resolvedBase = await this.resolveActiveBaseUrl(1500);
+    const candidateBases = resolvedBase
+      ? [resolvedBase]
+      : getEngineCandidates().slice(0, 2);
+
+    for (const baseUrl of candidateBases) {
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1200);
+        const timer = setTimeout(() => controller.abort(), 4500);
         const res = await fetch(`${baseUrl}/yt/info?v=${encodeURIComponent(videoId)}`, {
           signal: controller.signal,
         }).finally(() => clearTimeout(timer));
@@ -733,7 +737,7 @@ class YouTubeService {
   }
 
   /**
-   * Fetches video stream formats directly from public high-speed Invidious API instances
+   * Fetches video stream formats directly from public high-speed Invidious API instances concurrently
    */
   async fetchFromPublicInstances(videoId: string, fallbackItem?: YouTubeVideoItem | null): Promise<YouTubeVideoDetails | null> {
     const instances = [
@@ -743,18 +747,19 @@ class YouTubeService {
       'https://iv.ggtyler.dev',
     ];
 
-    for (const inst of instances) {
+    const queryInstance = async (inst: string): Promise<YouTubeVideoDetails> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3500);
         const res = await fetch(`${inst}/api/v1/videos/${encodeURIComponent(videoId)}`, {
           signal: controller.signal,
           headers: { Accept: 'application/json' },
-        }).finally(() => clearTimeout(timer));
-
-        if (!res.ok) continue;
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (!data || (!data.adaptiveFormats && !data.formatStreams)) continue;
+        if (!data || (!data.adaptiveFormats && !data.formatStreams)) {
+          throw new Error('Empty format list');
+        }
 
         const progressive: YouTubeFormatOption[] = (data.formatStreams || []).map((f: any) => {
           const itagNum = f.itag ? parseInt(f.itag, 10) : 18;
@@ -765,10 +770,10 @@ class YouTubeService {
             mimeType: f.type || 'video/mp4',
             url: f.url || '',
             proxyUrl: `${inst}/latest_version?id=${encodeURIComponent(videoId)}&itag=${itagNum}&local=true`,
-          contentLength: f.clen ? parseInt(f.clen, 10) : undefined,
-          sizeFormatted: formatBytes(f.clen ? parseInt(f.clen, 10) : undefined),
-          hasAudio: true,
-          hasVideo: true,
+            contentLength: f.clen ? parseInt(f.clen, 10) : undefined,
+            sizeFormatted: formatBytes(f.clen ? parseInt(f.clen, 10) : undefined),
+            hasAudio: true,
+            hasVideo: true,
             type: 'video' as const,
           };
         });
@@ -828,10 +833,16 @@ class YouTubeService {
             audioAdaptive,
           },
         };
-      } catch {}
-    }
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
-    return null;
+    try {
+      return await Promise.any(instances.map((inst) => queryInstance(inst)));
+    } catch {
+      return null;
+    }
   }
 
   /**
