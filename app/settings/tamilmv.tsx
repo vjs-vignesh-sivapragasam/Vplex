@@ -1,22 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  Animated,
-  Easing,
-} from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, Animated, Easing } from 'react-native';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from '@/components/Themed';
+import { StatusBar, ActivityIndicator } from '@/components/Themed';
 import BottomSpacing from '@/components/BottomSpacing';
 import { useTheme } from '@/contexts/ThemeContext';
 import BlurGradientBackground from '@/components/BlurGradientBackground';

@@ -1,8 +1,9 @@
 import { getPlatformSpecificPlayers, Players, isVLCPlayerSupported } from "@/utils/MediaPlayer";
+import { ActivityIndicator } from '@/components/Themed';
 import { showAlert } from "@/utils/platform";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState, useRef, useMemo } from "react";
-import { Platform, Linking, ActivityIndicator, View, Text, StyleSheet, Image, TouchableOpacity, BackHandler } from "react-native";
+import { Platform, Linking, View, Text, StyleSheet, Image, TouchableOpacity, BackHandler } from 'react-native';
 import { StatusBar } from "expo-status-bar";
 import { ServerConfig } from "@/components/ServerConfig";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -85,7 +86,7 @@ const MediaPlayerScreen: React.FC = () => {
   const isTorrentFlow = parsedAllItems.length > 0;
 
   const [progress, setProgress] = useState<number>(
-    watchHistoryProgress ? parseInt(watchHistoryProgress as string, 10) : 0
+    watchHistoryProgress ? parseFloat(watchHistoryProgress as string) || 0 : 0
   );
   const [streams, setStreams] = useState<Stream[]>([]);
   const [currentStreamIndex, setCurrentStreamIndex] = useState<number>(0);

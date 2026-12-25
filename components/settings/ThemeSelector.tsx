@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '@/contexts/ThemeContext';
 import { ThemeId, AppTheme, DEFAULT_THEME_ID } from '@/constants/Colors';
 import { useRouter } from 'expo-router';
@@ -29,6 +28,10 @@ const getThemeBadgeText = (theme: AppTheme) => {
       return 'Emerald Green';
     case 'accent':
       return 'Apple Music';
+    case 'cyan':
+      return 'Electric Cyan';
+    case 'magenta':
+      return 'Neon Magenta';
     default:
       return theme.name;
   }
@@ -44,6 +47,8 @@ const getSubtitleBadge = (t: AppTheme) => {
   if (t.id === 'green') return 'Emerald';
   if (t.id === 'red') return 'Crimson';
   if (t.id === 'accent') return 'Apple Pink';
+  if (t.id === 'cyan') return 'Cyber';
+  if (t.id === 'magenta') return 'Orchid';
   return t.subtitle.split(' ')[0];
 };
 
@@ -124,47 +129,26 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({
                   },
                 ]}
               >
-                {t.accentGradient ? (
-                  <LinearGradient
-                    colors={t.accentGradient}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={[
-                      styles.swatchInnerCircle,
-                      {
-                        shadowColor: isSelected ? t.primary : '#000',
-                        shadowOpacity: isSelected ? 0.55 : 0.2,
-                        shadowRadius: isSelected ? 8 : 2,
-                        elevation: isSelected ? 5 : 2,
-                      },
-                    ]}
-                  >
-                    {isSelected && (
-                      <Ionicons name="checkmark" size={17} color="#FFFFFF" />
-                    )}
-                  </LinearGradient>
-                ) : (
-                  <View
-                    style={[
-                      styles.swatchInnerCircle,
-                      {
-                        backgroundColor: t.primary,
-                        shadowColor: isSelected ? t.primary : '#000',
-                        shadowOpacity: isSelected ? 0.5 : 0.2,
-                        shadowRadius: isSelected ? 8 : 2,
-                        elevation: isSelected ? 5 : 2,
-                      },
-                    ]}
-                  >
-                    {isSelected && (
-                      <Ionicons
-                        name="checkmark"
-                        size={17}
-                        color={t.id === 'white' ? '#000000' : '#FFFFFF'}
-                      />
-                    )}
-                  </View>
-                )}
+                <View
+                  style={[
+                    styles.swatchInnerCircle,
+                    {
+                      backgroundColor: t.primary,
+                      shadowColor: isSelected ? t.primary : '#000',
+                      shadowOpacity: isSelected ? 0.5 : 0.2,
+                      shadowRadius: isSelected ? 8 : 2,
+                      elevation: isSelected ? 5 : 2,
+                    },
+                  ]}
+                >
+                  {isSelected && (
+                    <Ionicons
+                      name="checkmark"
+                      size={17}
+                      color={t.id === 'white' ? '#000000' : '#FFFFFF'}
+                    />
+                  )}
+                </View>
               </View>
 
               {/* Theme Label */}

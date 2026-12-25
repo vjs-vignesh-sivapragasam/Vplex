@@ -1,20 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  View,
-  FlatList,
-  StyleSheet,
-  Image,
-  Pressable,
-  TouchableOpacity,
-  useWindowDimensions,
-  ActivityIndicator,
-  Modal,
-  TextInput,
-  ScrollView,
-  RefreshControl,
-} from 'react-native';
+import { View, FlatList, StyleSheet, Image, Pressable, TouchableOpacity, useWindowDimensions, Modal, TextInput, ScrollView, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { Text } from '@/components/Themed';
+import { Text, ActivityIndicator } from '@/components/Themed';
 import {
   useTamilMVPaginated,
   getPaginationItems,
@@ -47,17 +34,23 @@ const CategoryItemCard = ({
   category,
   cardWidth,
   posterHeight,
+  showPosterMeta,
   onPress,
 }: {
   group: GroupedItem;
   category: Category;
   cardWidth: number;
   posterHeight: number;
+  showPosterMeta?: boolean;
   onPress: (group: GroupedItem, posterUrl: string | null) => void;
 }) => {
   const [imgError, setImgError] = useState(false);
   const best = getBestItem(group);
   const [posterUri, setPosterUri] = useState<string | null>(best?.poster || null);
+  const [metaInfo, setMetaInfo] = useState<{ rating?: string; year?: string }>(() => ({
+    rating: (best as any)?.rating || undefined,
+    year: group.year || undefined,
+  }));
   const releasesCount = group.items.length;
   const type = category === 'series' ? 'series' : 'movie';
 
@@ -66,25 +59,30 @@ const CategoryItemCard = ({
   }, [group.name, best?.title]);
 
   useEffect(() => {
-    if (best?.poster) {
-      setPosterUri(best.poster);
-      return;
+    if (!best?.poster || (showPosterMeta && !metaInfo.rating)) {
+      let isMounted = true;
+      tmdbService
+        .getMovieFullInfo(group.name || '', group.year || undefined, type)
+        .then((info) => {
+          if (!isMounted || !info) return;
+          if (!best?.poster && info.posterUrl) {
+            setPosterUri(info.posterUrl);
+          }
+          if (info.imdbRating || info.year) {
+            setMetaInfo((prev) => ({
+              rating: prev.rating || (info.imdbRating && info.imdbRating !== 'N/A' ? info.imdbRating : undefined),
+              year: prev.year || info.year || undefined,
+            }));
+          }
+        })
+        .catch(() => {});
+
+      return () => {
+        isMounted = false;
+      };
     }
-
-    let isMounted = true;
-    tmdbService
-      .getMovieFullInfo(group.name || '', group.year || undefined, type)
-      .then((info) => {
-        if (isMounted && info?.posterUrl) {
-          setPosterUri(info.posterUrl);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, [best?.poster, group.name, group.year, type]);
+    setPosterUri(best.poster);
+  }, [best?.poster, group.name, group.year, type, showPosterMeta, metaInfo.rating]);
 
   return (
     <Pressable
@@ -111,7 +109,25 @@ const CategoryItemCard = ({
             />
           </View>
         )}
+        {showPosterMeta && (metaInfo.rating || metaInfo.year) ? (
+          <View style={styles.posterMetaOverlay}>
+            {metaInfo.rating ? (
+              <View style={styles.posterRatingRow}>
+                <Ionicons name="star" size={10} color="#FFD60A" />
+                <Text style={styles.posterRatingText}>{metaInfo.rating}</Text>
+              </View>
+            ) : <View />}
+            {metaInfo.year ? (
+              <Text style={styles.posterYearText}>{metaInfo.year}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
+      {showPosterMeta && (
+        <Text style={styles.cardMetaTitle} numberOfLines={2}>
+          {cleanedTitle}
+        </Text>
+      )}
     </Pressable>
   );
 };
@@ -182,73 +198,96 @@ const PaginationControls = ({
         )}
       </View>
 
-      {/* Pagination button bar: Previous | 1 | 2 | 3 | … | N | Next */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.paginationBar}
-      >
+      {/* Pagination button bar: Prev | scrollable page pills | Next */}
+      <View style={styles.paginationControlsRow}>
         <TouchableOpacity
           style={[styles.navBtn, currentPage <= 1 && styles.navBtnDisabled]}
           onPress={handlePrev}
           disabled={currentPage <= 1}
-          activeOpacity={0.7}
+          activeOpacity={0.75}
         >
           <Ionicons
             name="chevron-back"
-            size={16}
-            color={currentPage <= 1 ? '#444' : '#ffffff'}
+            size={15}
+            color={currentPage <= 1 ? '#555' : '#ffffff'}
           />
           <Text style={[styles.navBtnText, currentPage <= 1 && styles.navBtnTextDisabled]}>
-            Previous
+            Prev
           </Text>
         </TouchableOpacity>
 
-        {pages.map((item, index) => {
-          if (item === '...') {
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.paginationBar}
+          style={styles.paginationScroll}
+        >
+          {pages.map((item, index) => {
+            if (item === '...') {
+              return (
+                <TouchableOpacity
+                  key={`ellipsis-${index}`}
+                  style={styles.ellipsisBtn}
+                  onPress={onOpenJumpModal}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.ellipsisText}>…</Text>
+                </TouchableOpacity>
+              );
+            }
+
+            const isActive = item === currentPage;
             return (
               <TouchableOpacity
-                key={`ellipsis-${index}`}
-                style={styles.ellipsisBtn}
-                onPress={onOpenJumpModal}
-                activeOpacity={0.7}
+                key={`page-${item}`}
+                style={[
+                  styles.pageBtn,
+                  isActive && {
+                    backgroundColor: theme.primary,
+                    borderColor: theme.primary,
+                    shadowColor: theme.primary,
+                    shadowOpacity: 0.35,
+                    shadowRadius: 8,
+                    shadowOffset: { width: 0, height: 2 },
+                  },
+                ]}
+                onPress={() => handlePageSelect(item)}
+                activeOpacity={0.75}
               >
-                <Text style={styles.ellipsisText}>…</Text>
+                <Text style={[styles.pageBtnText, isActive && styles.pageBtnTextActive]}>
+                  {item}
+                </Text>
               </TouchableOpacity>
             );
-          }
-
-          const isActive = item === currentPage;
-          return (
-            <TouchableOpacity
-              key={`page-${item}`}
-              style={[styles.pageBtn, isActive && { backgroundColor: theme.primary, borderColor: theme.primary }]}
-              onPress={() => handlePageSelect(item)}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.pageBtnText, isActive && styles.pageBtnTextActive]}>
-                {item}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+          })}
+        </ScrollView>
 
         <TouchableOpacity
-          style={[styles.navBtn, currentPage >= totalPages && styles.navBtnDisabled]}
+          style={[
+            styles.navBtn,
+            currentPage < totalPages
+              ? { backgroundColor: theme.primary, borderColor: theme.primary }
+              : styles.navBtnDisabled,
+          ]}
           onPress={handleNext}
           disabled={currentPage >= totalPages}
-          activeOpacity={0.7}
+          activeOpacity={0.75}
         >
-          <Text style={[styles.navBtnText, currentPage >= totalPages && styles.navBtnTextDisabled]}>
+          <Text
+            style={[
+              styles.navBtnText,
+              currentPage < totalPages ? { color: '#000000', fontWeight: '700' } : styles.navBtnTextDisabled,
+            ]}
+          >
             Next
           </Text>
           <Ionicons
             name="chevron-forward"
-            size={16}
-            color={currentPage >= totalPages ? '#444' : '#ffffff'}
+            size={15}
+            color={currentPage >= totalPages ? '#555' : '#000000'}
           />
         </TouchableOpacity>
-      </ScrollView>
+      </View>
     </View>
   );
 };
@@ -376,6 +415,7 @@ export default function PaginatedCategoryView({
   const [jumpModalVisible, setJumpModalVisible] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showPosterMeta, setShowPosterMeta] = useState(false);
   const flatListRef = useRef<FlatList>(null);
 
   const filteredItems = useMemo(() => {
@@ -457,11 +497,24 @@ export default function PaginatedCategoryView({
         </TouchableOpacity>
 
         <View style={styles.headerMetaRow}>
-          <View style={[styles.headerBadge, { backgroundColor: theme.iconBg, borderColor: theme.cardBorder }]}>
-            <Text style={[styles.headerBadgeText, { color: theme.primaryLight || theme.primary }]}>
-              PAGE {currentPage} OF {totalPages}
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={[
+              styles.headerSearchBtn,
+              {
+                backgroundColor: showPosterMeta ? theme.primary : 'rgba(255, 255, 255, 0.08)',
+                borderColor: showPosterMeta ? theme.primary : 'rgba(255, 255, 255, 0.14)',
+              },
+            ]}
+            onPress={() => setShowPosterMeta((prev) => !prev)}
+            activeOpacity={0.75}
+            accessibilityLabel={showPosterMeta ? 'Hide IMDb rating and year' : 'Show IMDb rating and year'}
+          >
+            <Ionicons
+              name={showPosterMeta ? 'information-circle' : 'information-circle-outline'}
+              size={18}
+              color={showPosterMeta ? '#000000' : (theme.primaryLight || theme.primary)}
+            />
+          </TouchableOpacity>
           <TouchableOpacity
             style={[
               styles.headerSearchBtn,
@@ -512,7 +565,9 @@ export default function PaginatedCategoryView({
 
       {loading && items.length === 0 ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={theme.primary} />
+          <View style={[styles.loadingPulseCircle, { backgroundColor: theme.iconBg, borderColor: theme.indicator || theme.cardBorder }]}>
+            <ActivityIndicator size="large" color={theme.primary} />
+          </View>
           <Text style={styles.loadingText}>Loading {title} (Page {currentPage})…</Text>
         </View>
       ) : error && items.length === 0 ? (
@@ -556,6 +611,7 @@ export default function PaginatedCategoryView({
               category={category}
               cardWidth={itemWidth}
               posterHeight={posterHeight}
+              showPosterMeta={showPosterMeta}
               onPress={handlePressCard}
             />
           )}
@@ -808,6 +864,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
+  paginationControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  paginationScroll: {
+    flex: 1,
+  },
   paginationBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -817,11 +881,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   pageBtn: {
-    minWidth: 38,
-    height: 38,
+    minWidth: 36,
+    height: 36,
     paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: '#18181a',
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
     justifyContent: 'center',
@@ -837,12 +901,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   pageBtnTextActive: {
-    color: '#ffffff',
-    fontWeight: '700',
+    color: '#000000',
+    fontWeight: '800',
   },
   ellipsisBtn: {
-    minWidth: 32,
-    height: 38,
+    minWidth: 28,
+    height: 36,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -854,12 +918,12 @@ const styles = StyleSheet.create({
   navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: '#18181a',
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     gap: 4,
   },
   navBtnDisabled: {
@@ -951,6 +1015,49 @@ const styles = StyleSheet.create({
     backgroundColor: '#0a0a0a',
     gap: 14,
     paddingHorizontal: 24,
+  },
+  loadingPulseCircle: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  posterMetaOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+  },
+  posterRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  posterRatingText: {
+    color: '#FFD60A',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterYearText: {
+    color: '#E5E5EA',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  cardMetaTitle: {
+    marginTop: 5,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#E5E5EA',
+    lineHeight: 15,
   },
   loadingText: {
     color: '#8E8E93',

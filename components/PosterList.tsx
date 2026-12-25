@@ -7,17 +7,17 @@ import {
   TouchableOpacity,
   useWindowDimensions,
   View as RNView,
-  Platform,
 } from 'react-native';
 import { Text, View } from './Themed';
 import { router } from 'expo-router';
+import { SvgXml } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { isHapticsSupported } from '@/utils/platform';
+import { DefaultPosterImgXml } from '@/utils/Svg';
 import { Ionicons } from '@expo/vector-icons';
 import { TorrentItem, GroupedItem, Language, Category } from '@/hooks/useTamilMv';
 import { tmdbService } from '@/services/TmdbService';
 import { storageService } from '@/utils/StorageService';
-import { useTheme } from '@/contexts/ThemeContext';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -58,14 +58,14 @@ function groupToItem(group: GroupedItem, type: 'movie' | 'series'): PosterItemDa
 const POSTER_LIST_CACHE_KEY = 'vstream_poster_list_cache_v1';
 const globalPosterCache = new Map<string, string | null>();
 
-// Initialize persistent cache from disk (ignore null entries so failed lookups can retry)
+// Initialize persistent cache from disk
 try {
   const saved = storageService.getItem(POSTER_LIST_CACHE_KEY as any);
   if (saved) {
     const parsed = JSON.parse(saved);
     if (typeof parsed === 'object' && parsed !== null) {
       for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string' && v.length > 0) {
+        if (typeof v === 'string' || v === null) {
           globalPosterCache.set(k, v);
         }
       }
@@ -87,6 +87,16 @@ function schedulePersistGlobalPosterCache() {
       storageService.setItem(POSTER_LIST_CACHE_KEY as any, JSON.stringify(obj));
     } catch {}
   }, 2500);
+}
+
+function normalizePosterUrl(url?: string | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined' || trimmed === 'N/A') return null;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (trimmed.startsWith('http://')) return `https://${trimmed.slice(7)}`;
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  return null;
 }
 
 class PosterFetchQueue {
@@ -122,6 +132,7 @@ const PosterItem = React.memo(({
   spacing,
   showTitle = false,
   showYear = false,
+  showMeta = false,
 }: {
   item: PosterItemData;
   posterWidth: number;
@@ -129,101 +140,97 @@ const PosterItem = React.memo(({
   spacing: number;
   showTitle?: boolean;
   showYear?: boolean;
+  showMeta?: boolean;
 }) => {
   const [imgError, setImgError] = useState(false);
   const [triedTmdbFallback, setTriedTmdbFallback] = useState(false);
   const [isPressed, setIsPressed] = useState(false);
+  const [metaInfo, setMetaInfo] = useState<{ rating?: string; year?: string }>(() => ({
+    year: item.year || undefined,
+  }));
+  const mountedRef = React.useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const titleKey = useMemo(() => {
     return `${(item.name || '').toLowerCase().trim()}_${item.year || ''}_${item.type}`;
   }, [item.name, item.year, item.type]);
 
-  const isBlockedForumPoster = useMemo(() => {
-    if (!item.poster) return false;
-    return /tamilmv/i.test(item.poster);
-  }, [item.poster]);
+  const normalizedItemPoster = useMemo(() => normalizePosterUrl(item.poster), [item.poster]);
 
   const [posterUri, setPosterUri] = useState<string | null>(() => {
-    const cached = globalPosterCache.get(titleKey);
+    const cached = normalizePosterUrl(globalPosterCache.get(titleKey));
     if (cached) return cached;
-    if (item.poster && !/tamilmv/i.test(item.poster)) return item.poster;
-    return null;
+    return normalizedItemPoster;
   });
 
-  // Reset image error state when item or resolved poster changes
+  const fetchTmdbPoster = useCallback(() => {
+    if (!item.name) {
+      if (mountedRef.current) setImgError(true);
+      return;
+    }
+    posterQueue.enqueue(async () => {
+      if (!mountedRef.current) return;
+      try {
+        const poster = normalizePosterUrl(
+          await tmdbService.getMoviePoster(
+            item.name,
+            item.year || undefined,
+            item.type
+          )
+        );
+        if (poster) {
+          globalPosterCache.set(titleKey, poster);
+          schedulePersistGlobalPosterCache();
+          if (mountedRef.current) {
+            setImgError(false);
+            setPosterUri(poster);
+          }
+        } else if (mountedRef.current) {
+          setImgError(true);
+        }
+      } catch {
+        if (mountedRef.current) setImgError(true);
+      }
+    });
+  }, [item.name, item.year, item.type, titleKey]);
+
   useEffect(() => {
     setImgError(false);
-  }, [posterUri, item.poster, titleKey]);
-
-  useEffect(() => {
     setTriedTmdbFallback(false);
 
-    const cached = globalPosterCache.get(titleKey);
+    const cached = normalizePosterUrl(globalPosterCache.get(titleKey));
     if (cached) {
       setPosterUri(cached);
       return;
     }
 
-    if (item.poster && !isBlockedForumPoster) {
-      setPosterUri(item.poster);
+    if (normalizedItemPoster) {
+      setPosterUri(normalizedItemPoster);
       return;
     }
 
     if (!item.name) return;
-
-    let isMounted = true;
-    posterQueue.enqueue(async () => {
-      if (!isMounted) return;
-      try {
-        const poster = await tmdbService.getMoviePoster(
-          item.name,
-          item.year || undefined,
-          item.type
-        );
-        if (poster) {
-          globalPosterCache.set(titleKey, poster);
-          schedulePersistGlobalPosterCache();
-          if (isMounted) {
-            setImgError(false);
-            setPosterUri(poster);
-          }
-        }
-      } catch {
-        // Do not cache null on error so future renders can retry
-      }
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [item.poster, item.name, item.year, item.type, titleKey]);
+    setTriedTmdbFallback(true);
+    fetchTmdbPoster();
+  }, [normalizedItemPoster, item.name, item.year, item.type, titleKey, fetchTmdbPoster]);
 
   const handleImageError = useCallback(() => {
     if (!triedTmdbFallback && item.name) {
       setTriedTmdbFallback(true);
-      posterQueue.enqueue(async () => {
-        try {
-          const fallbackPoster = await tmdbService.getMoviePoster(
-            item.name,
-            item.year || undefined,
-            item.type
-          );
-          if (fallbackPoster && fallbackPoster !== posterUri) {
-            globalPosterCache.set(titleKey, fallbackPoster);
-            schedulePersistGlobalPosterCache();
-            setImgError(false);
-            setPosterUri(fallbackPoster);
-            return;
-          }
-        } catch {
-          // Ignore and show fallback icon below
-        }
-        setImgError(true);
-      });
-      return;
+      if (globalPosterCache.get(titleKey) === posterUri) {
+        globalPosterCache.delete(titleKey);
+      }
+      fetchTmdbPoster();
+    } else {
+      setImgError(true);
     }
-    setImgError(true);
-  }, [triedTmdbFallback, item.name, item.year, item.type, posterUri, titleKey]);
+  }, [triedTmdbFallback, item.name, titleKey, posterUri, fetchTmdbPoster]);
 
   const handlePress = async () => {
     if (await isHapticsSupported()) {
@@ -246,7 +253,27 @@ const PosterItem = React.memo(({
     });
   };
 
-  const activePoster = posterUri || (isBlockedForumPoster ? null : item.poster);
+  useEffect(() => {
+    if (!showMeta || metaInfo.rating || !item.name) return;
+    let active = true;
+    posterQueue.enqueue(async () => {
+      if (!active || !mountedRef.current) return;
+      try {
+        const info = await tmdbService.getMovieFullInfo(item.name, item.year || undefined, item.type);
+        if (active && mountedRef.current && info) {
+          setMetaInfo((prev) => ({
+            rating: prev.rating || (info.imdbRating && info.imdbRating !== 'N/A' ? info.imdbRating : undefined),
+            year: prev.year || info.year || undefined,
+          }));
+        }
+      } catch {}
+    });
+    return () => {
+      active = false;
+    };
+  }, [showMeta, metaInfo.rating, item.name, item.year, item.type]);
+
+  const activePoster = posterUri || (!triedTmdbFallback ? normalizedItemPoster : null);
 
   return (
     <Pressable
@@ -262,13 +289,8 @@ const PosterItem = React.memo(({
       <View style={{ position: 'relative' }}>
         {activePoster && !imgError ? (
           <Image
-            source={
-              Platform.OS === 'ios'
-                ? { uri: activePoster, cache: 'force-cache' as any }
-                : { uri: activePoster }
-            }
+            source={{ uri: activePoster }}
             onError={handleImageError}
-            fadeDuration={150}
             style={[styles.posterImage, { width: posterWidth, height: posterHeight }]}
             resizeMode="cover"
           />
@@ -279,13 +301,24 @@ const PosterItem = React.memo(({
               { width: posterWidth, height: posterHeight, justifyContent: 'center', alignItems: 'center' },
             ]}
           >
-            <Ionicons name="film-outline" size={32} color="#3A3A44" />
+            <SvgXml xml={DefaultPosterImgXml} />
           </View>
         )}
-
-
+        {showMeta && (metaInfo.rating || metaInfo.year) ? (
+          <View style={styles.posterMetaOverlay}>
+            {metaInfo.rating ? (
+              <View style={styles.posterRatingRow}>
+                <Ionicons name="star" size={10} color="#FFD60A" />
+                <Text style={styles.posterRatingText}>{metaInfo.rating}</Text>
+              </View>
+            ) : <View />}
+            {metaInfo.year ? (
+              <Text style={styles.posterYearText}>{metaInfo.year}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
-      {showTitle && (
+      {(showTitle || showMeta) && (
         <Text numberOfLines={2} style={[styles.posterTitle, { width: posterWidth }]}>
           {item.name}
         </Text>
@@ -333,6 +366,7 @@ interface PosterListProps {
   hideSeeAll?: boolean;
   showTitle?: boolean;
   showYear?: boolean;
+  showMeta?: boolean;
   onSeeAll?: (category: Category, title: string, language: Language) => void;
 }
 
@@ -346,9 +380,9 @@ const PosterList = ({
   hideSeeAll = false,
   showTitle = false,
   showYear = false,
+  showMeta = false,
   onSeeAll,
 }: PosterListProps) => {
-  const { theme } = useTheme();
   const { width, height } = useWindowDimensions();
   const shortSide = Math.min(width, height);
   const isPortrait = height >= width;
@@ -400,29 +434,6 @@ const PosterList = ({
     });
   }, [title, language, category, onSeeAll]);
 
-  const renderPosterItem = useCallback(
-    ({ item }: { item: PosterItemData }) => (
-      <PosterItem
-        item={item}
-        posterWidth={posterWidth}
-        posterHeight={posterHeight}
-        spacing={spacing}
-        showTitle={showTitle}
-        showYear={showYear}
-      />
-    ),
-    [posterWidth, posterHeight, spacing, showTitle, showYear]
-  );
-
-  const getItemLayout = useCallback(
-    (_: any, index: number) => ({
-      length: posterWidth + spacing,
-      offset: (posterWidth + spacing) * index,
-      index,
-    }),
-    [posterWidth, spacing]
-  );
-
   if (loading) {
     return (
       <RNView style={styles.container}>
@@ -454,14 +465,11 @@ const PosterList = ({
   return (
     <RNView style={styles.container}>
       <RNView style={styles.header}>
-        <RNView style={styles.headerTitleRow}>
-          <RNView style={[styles.sectionAccentBar, { backgroundColor: theme.primary }]} />
-          <Text style={styles.title}>{title}</Text>
-        </RNView>
+        <Text style={styles.title}>{title}</Text>
         {!hideSeeAll && (
           <Pressable onPress={handleSeeAllPress} style={styles.seeAllButton}>
             <Text style={styles.seeAllText}>See All</Text>
-            <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.75)" style={styles.chevronIcon} />
+            <Ionicons name="chevron-forward" size={16} color="#8E8E93" style={styles.chevronIcon} />
           </Pressable>
         )}
       </RNView>
@@ -469,15 +477,23 @@ const PosterList = ({
       <FlatList
         data={data}
         horizontal
-        renderItem={renderPosterItem}
-        getItemLayout={getItemLayout}
+        renderItem={({ item }) => (
+          <PosterItem
+            item={item}
+            posterWidth={posterWidth}
+            posterHeight={posterHeight}
+            spacing={spacing}
+            showTitle={showTitle}
+            showYear={showYear}
+            showMeta={showMeta}
+          />
+        )}
         keyExtractor={(item, index) => `${item.guid}-${index}`}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingRight: 4 }}
-        initialNumToRender={postersPerScreen}
-        maxToRenderPerBatch={postersPerScreen}
-        windowSize={3}
-        removeClippedSubviews={Platform.OS === 'android'}
+        initialNumToRender={postersPerScreen + 2}
+        maxToRenderPerBatch={postersPerScreen + 2}
+        windowSize={5}
       />
     </RNView>
   );
@@ -487,48 +503,34 @@ const PosterList = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingTop: 8,
-    marginBottom: 22,
-    marginHorizontal: 16,
+    paddingTop: 10,
+    marginBottom: 20,
+    marginHorizontal: 15
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
+    paddingHorizontal: 5,
     alignItems: 'center',
-    marginBottom: 14,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sectionAccentBar: {
-    width: 3.5,
-    height: 17,
-    borderRadius: 2,
+    marginBottom: 16,
   },
   title: {
-    fontSize: 18.5,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontSize: 18,
+    fontWeight: '500',
+    letterSpacing: 0.2,
     color: '#ffffff',
   },
   seeAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
+    paddingVertical: 4,
+    paddingHorizontal: 4,
   },
   seeAllText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.8)',
-    letterSpacing: 0.1,
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#cccccc',
+    letterSpacing: -0.1,
   },
   chevronIcon: {
     marginLeft: 2,
@@ -537,37 +539,63 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   posterPressed: {
-    opacity: 0.78,
-    transform: [{ scale: 0.98 }],
+    opacity: 0.7,
   },
   posterImage: {
-    borderRadius: 12,
-    backgroundColor: '#14141C',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
+    borderRadius: 6,
+    backgroundColor: '#101010',
     overflow: 'hidden',
   },
-  posterTitle: {
-    marginTop: 8,
-    fontSize: 13.5,
+  posterMetaOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
+  },
+  posterRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  posterRatingText: {
+    color: '#FFD60A',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  posterYearText: {
+    color: '#E5E5EA',
+    fontSize: 10,
     fontWeight: '600',
-    color: '#F3F4F6',
+  },
+  posterTitle: {
+    marginTop: 10,
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#ffffff',
     letterSpacing: -0.2,
-    lineHeight: 18,
+    lineHeight: 20,
   },
   posterYear: {
-    marginTop: 3,
-    fontSize: 11.5,
-    color: 'rgba(255, 255, 255, 0.5)',
+    marginTop: 4,
+    fontSize: 12,
+    color: '#8E8E93',
     fontWeight: '500',
+    letterSpacing: -0.1,
   },
   skeletonPoster: {
-    backgroundColor: '#14141C',
-    borderRadius: 12,
+    backgroundColor: '#101010',
   },
   skeletonText: {
-    height: 13,
-    backgroundColor: '#14141C',
+    height: 14,
+    backgroundColor: '#101010',
     borderRadius: 6,
   },
   bookmarkBadge: {
@@ -587,4 +615,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default React.memo(PosterList);
+export default PosterList;

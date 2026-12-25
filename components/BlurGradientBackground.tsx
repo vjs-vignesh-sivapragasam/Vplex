@@ -21,7 +21,7 @@ export default function BlurGradientBackground({
 }: BlurGradientBackgroundProps) {
   const { theme } = useTheme();
   const baseColors = colors ?? theme.gradientColors ?? ['rgba(0,0,0,0.95)', 'rgba(0,0,0,0.95)'];
-  const isNeonLogoTheme = !colors && theme.id === 'streamplay';
+  const isNeonLogoTheme = !colors && (theme.id as string) === 'streamplay';
 
   return (
     <View

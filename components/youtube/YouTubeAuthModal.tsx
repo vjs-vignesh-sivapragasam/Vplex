@@ -1,16 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  Image,
-  Dimensions,
-  Platform,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, Alert, Image, Dimensions, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';

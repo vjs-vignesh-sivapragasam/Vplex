@@ -1,16 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  Linking,
-  Platform,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Pressable,
-  View,
-} from 'react-native';
+import { StyleSheet, ScrollView, TouchableOpacity, TextInput, Linking, Platform, KeyboardAvoidingView, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,7 +19,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Text, StatusBar } from '@/components/Themed';
+import { Text, StatusBar, ActivityIndicator } from '@/components/Themed';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isHapticsSupported } from '@/utils/platform';
 import { subscriptionService } from '@/services/SubscriptionService';

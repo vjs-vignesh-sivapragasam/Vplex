@@ -18,6 +18,8 @@ import {
   extractVideoCodec,
 } from '@/utils/StreamItem';
 import { useTheme } from '@/contexts/ThemeContext';
+import { formatAudioTrackName } from './index';
+import { getPreferredPlaybackLanguage, PLAYBACK_LANGUAGES } from '@/utils/MediaPlayer';
 
 export interface StreamOption {
   name?: string;
@@ -31,6 +33,9 @@ interface ResolutionPickerModalProps {
   currentStreamIndex: number;
   onSelectStream: (index: number) => void;
   onClose: () => void;
+  audioTracks?: any[];
+  selectedAudioTrack?: number;
+  onSelectAudioTrack?: (trackId: number) => void;
 }
 
 interface ParsedStreamItem {
@@ -41,7 +46,21 @@ interface ParsedStreamItem {
   videoCodec: string;
   audioCodec: string;
   hdr: string;
+  detectedLanguages: string[];
+  matchesPreferredLang: boolean;
 }
+
+const STREAM_LANG_PATTERNS: { label: string; key: string; re: RegExp }[] = [
+  { label: 'Tamil', key: 'tamil', re: /\b(tamil|tam|ta)\b/i },
+  { label: 'English', key: 'english', re: /\b(english|eng)\b/i },
+  { label: 'Hindi', key: 'hindi', re: /\b(hindi|hin)\b/i },
+  { label: 'Malayalam', key: 'malayalam', re: /\b(malayalam|mal)\b/i },
+  { label: 'Telugu', key: 'telugu', re: /\b(telugu|tel)\b/i },
+  { label: 'Kannada', key: 'kannada', re: /\b(kannada|kan)\b/i },
+  { label: 'Korean', key: 'korean', re: /\b(korean|kor)\b/i },
+  { label: 'Japanese', key: 'japanese', re: /\b(japanese|jpn)\b/i },
+  { label: 'Multi-Audio', key: 'multi', re: /\b(multi[-\s]?audio|dual[-\s]?audio)\b/i },
+];
 
 const parseSizeToMb = (sizeLabel: string): number => {
   if (!sizeLabel) return Number.POSITIVE_INFINITY;
@@ -63,9 +82,21 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
   currentStreamIndex,
   onSelectStream,
   onClose,
+  audioTracks = [],
+  selectedAudioTrack = -1,
+  onSelectAudioTrack,
 }) => {
   const { theme } = useTheme();
   const accentColor = theme.primary || '#FFB800';
+  const preferredLang = getPreferredPlaybackLanguage();
+  const preferredLangObj = PLAYBACK_LANGUAGES.find((l) => l.key === preferredLang);
+  const [modalMode, setModalMode] = useState<'quality' | 'audio'>('quality');
+
+  useEffect(() => {
+    if (visible) {
+      setModalMode(streams.length > 0 ? 'quality' : 'audio');
+    }
+  }, [visible, streams.length]);
 
   const parsedStreams = useMemo<ParsedStreamItem[]>(() => {
     const items = streams.map((stream, index) => {
@@ -74,6 +105,15 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
       const combined = `${name} ${desc}`;
       const quality = extractQuality(name, desc);
       const sizeLabel = extractSize(desc) || extractSize(name);
+      const detectedLanguages = STREAM_LANG_PATTERNS
+        .filter((p) => p.re.test(combined))
+        .map((p) => p.label);
+      const matchesPreferredLang =
+        detectedLanguages.some((l) => l.toLowerCase() === preferredLang) ||
+        (preferredLangObj
+          ? preferredLangObj.codes.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(combined))
+          : false);
+
       return {
         originalIndex: index,
         quality: quality || 'SD',
@@ -82,14 +122,20 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
         videoCodec: extractVideoCodec(combined),
         audioCodec: extractAudioCodec(combined),
         hdr: extractHDR(combined),
+        detectedLanguages,
+        matchesPreferredLang,
       };
     });
 
+    // Prioritize streams matching preferred language, then sort by smallest MB first
     return items.sort((a, b) => {
+      if (a.matchesPreferredLang !== b.matchesPreferredLang) {
+        return a.matchesPreferredLang ? -1 : 1;
+      }
       if (a.sizeMb !== b.sizeMb) return a.sizeMb - b.sizeMb;
       return a.originalIndex - b.originalIndex;
     });
-  }, [streams]);
+  }, [streams, preferredLang, preferredLangObj]);
 
   const tabs = useMemo(() => {
     const candidates: { key: string; match: (item: ParsedStreamItem) => boolean }[] = [
@@ -114,6 +160,7 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
 
   const [selectedTab, setSelectedTab] = useState<string>('');
 
+  // Default to the tab matching the currently playing stream whenever the modal opens
   useEffect(() => {
     if (!visible || tabs.length === 0) return;
     const currentItem = parsedStreams.find((item) => item.originalIndex === currentStreamIndex);
@@ -142,14 +189,77 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
               <View style={styles.header}>
                 <View style={styles.headerLeft}>
                   <MaterialIcons name="hd" size={20} color={accentColor} />
-                  <Text style={styles.headerTitle}>Choose Resolution</Text>
-                  <Text style={styles.sortHint}>Smallest first</Text>
+                  <Text style={styles.headerTitle}>Quality & Audio</Text>
                 </View>
                 <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                   <Ionicons name="close" size={20} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
 
+              {(streams.length > 0 && audioTracks.length > 0) && (
+                <View style={styles.modeSwitchRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modeSwitchPill,
+                      modalMode === 'quality' && { backgroundColor: accentColor, borderColor: accentColor },
+                    ]}
+                    onPress={() => setModalMode('quality')}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="hd" size={15} color={modalMode === 'quality' ? '#000000' : '#FFFFFF'} />
+                    <Text style={[styles.modeSwitchText, modalMode === 'quality' && { color: '#000000' }]}>
+                      Quality ({streams.length})
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.modeSwitchPill,
+                      modalMode === 'audio' && { backgroundColor: accentColor, borderColor: accentColor },
+                    ]}
+                    onPress={() => setModalMode('audio')}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="multitrack-audio" size={15} color={modalMode === 'audio' ? '#000000' : '#FFFFFF'} />
+                    <Text style={[styles.modeSwitchText, modalMode === 'audio' && { color: '#000000' }]}>
+                      Audio Track ({audioTracks.length})
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {modalMode === 'audio' && audioTracks.length > 0 ? (
+                <FlatList
+                  data={audioTracks}
+                  keyExtractor={(track, idx) => `audio-${track.index ?? track.id ?? idx}`}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.listContent}
+                  renderItem={({ item: track, index: idx }) => {
+                    const trackId = track.index ?? track.id ?? idx;
+                    const isSelected = trackId === selectedAudioTrack || track.selected;
+                    const label = formatAudioTrackName(track, idx);
+                    return (
+                      <TouchableOpacity
+                        style={[styles.row, isSelected && { backgroundColor: `${accentColor}1F`, borderColor: `${accentColor}73` }]}
+                        onPress={() => {
+                          onSelectAudioTrack?.(trackId);
+                          onClose();
+                        }}
+                      >
+                        <View style={styles.rowLeft}>
+                          <MaterialIcons name="multitrack-audio" size={18} color={isSelected ? accentColor : '#9CA3AF'} />
+                          <Text style={[styles.audioTrackText, isSelected && { color: accentColor }]}>
+                            {label}
+                          </Text>
+                        </View>
+                        {isSelected && (
+                          <Ionicons name="checkmark-circle" size={18} color={accentColor} />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              ) : (
+                <>
               {tabs.length > 0 && (
                 <View style={styles.tabsWrapper}>
                   <ScrollView
@@ -194,13 +304,7 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
                   const isSelected = item.originalIndex === currentStreamIndex;
                   return (
                     <TouchableOpacity
-                      style={[
-                        styles.row,
-                        isSelected && {
-                          backgroundColor: `${accentColor}1F`,
-                          borderColor: `${accentColor}73`,
-                        },
-                      ]}
+                      style={[styles.row, isSelected && { backgroundColor: `${accentColor}1F`, borderColor: `${accentColor}73` }]}
                       onPress={() => {
                         onSelectStream(item.originalIndex);
                         onClose();
@@ -208,10 +312,7 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
                     >
                       <View style={styles.rowLeft}>
                         <View
-                          style={[
-                            styles.qualityBadge,
-                            isSelected && { backgroundColor: accentColor },
-                          ]}
+                          style={[styles.qualityBadge, isSelected && { backgroundColor: accentColor }]}
                         >
                           <Text
                             style={[
@@ -240,6 +341,25 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
                             <Text style={styles.metaChipText}>{item.audioCodec}</Text>
                           </View>
                         )}
+                        {item.detectedLanguages.length > 0 ? (
+                          <View
+                            style={[
+                              styles.metaChip,
+                              item.matchesPreferredLang
+                                ? { backgroundColor: 'rgba(48, 209, 88, 0.16)', borderColor: 'rgba(48, 209, 88, 0.45)' }
+                                : { backgroundColor: 'rgba(255, 159, 10, 0.16)', borderColor: 'rgba(255, 159, 10, 0.45)' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.metaChipText,
+                                { color: item.matchesPreferredLang ? '#30D158' : '#FF9F0A' },
+                              ]}
+                            >
+                              {item.detectedLanguages.slice(0, 2).join(' / ')}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
 
                       <View style={styles.rowRight}>
@@ -254,6 +374,8 @@ export const ResolutionPickerModal: React.FC<ResolutionPickerModalProps> = ({
                   );
                 }}
               />
+                </>
+              )}
             </View>
           </TouchableWithoutFeedback>
         </View>
@@ -293,6 +415,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+  },
+  modeSwitchPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  modeSwitchText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  audioTrackText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
   headerTitle: {
     color: '#FFFFFF',
@@ -334,6 +484,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
+  tabPillActive: {
+    backgroundColor: '#FFB800',
+  },
   tabText: {
     color: 'rgba(255, 255, 255, 0.85)',
     fontSize: 12,
@@ -370,6 +523,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
   },
+  rowSelected: {
+    backgroundColor: 'rgba(255, 184, 0, 0.12)',
+    borderColor: 'rgba(255, 184, 0, 0.45)',
+  },
   rowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -382,6 +539,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  qualityBadgeSelected: {
+    backgroundColor: '#FFB800',
   },
   qualityText: {
     color: '#FFFFFF',

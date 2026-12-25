@@ -1,4 +1,4 @@
-export type ThemeId = 'streamplay' | 'yellow' | 'orange' | 'purple' | 'blue' | 'green' | 'red' | 'white' | 'accent';
+export type ThemeId = 'yellow' | 'orange' | 'purple' | 'blue' | 'green' | 'red' | 'white' | 'accent' | 'cyan' | 'magenta';
 
 export interface AppTheme {
   id: ThemeId;
@@ -14,26 +14,9 @@ export interface AppTheme {
   ripple: string;
   glow: string;
   gradientColors: [string, string, string];
-  accentGradient?: [string, string, string];
 }
 
 export const THEMES: Record<ThemeId, AppTheme> = {
-  streamplay: {
-    id: 'streamplay',
-    name: 'StreamPlay',
-    displayName: 'StreamPlay Neon',
-    subtitle: 'Logo Neon Sunset Gradient',
-    primary: '#FF2A85',
-    primaryLight: '#FF6BA8',
-    primaryDark: '#D6005F',
-    cardBorder: 'rgba(255, 42, 133, 0.28)',
-    iconBg: 'rgba(255, 42, 133, 0.16)',
-    indicator: 'rgba(255, 42, 133, 0.38)',
-    ripple: 'rgba(255, 42, 133, 0.22)',
-    glow: 'rgba(255, 42, 133, 0.5)',
-    gradientColors: ['#09071A', '#1E0B38', '#330A2C'],
-    accentGradient: ['#FFB800', '#FF2A85', '#7B2CBF'],
-  },
   purple: {
     id: 'purple',
     name: 'Purple',
@@ -153,6 +136,36 @@ export const THEMES: Record<ThemeId, AppTheme> = {
     ripple: 'rgba(250, 45, 72, 0.2)',
     glow: 'rgba(250, 45, 72, 0.4)',
     gradientColors: ['#000000', '#1a040b', '#260611'],
+  },
+  cyan: {
+    id: 'cyan',
+    name: 'Cyan',
+    displayName: 'Electric Cyan',
+    subtitle: 'Cyber Aqua',
+    primary: '#00E5FF',
+    primaryLight: '#6EFFFF',
+    primaryDark: '#00B2CC',
+    cardBorder: 'rgba(0, 229, 255, 0.25)',
+    iconBg: 'rgba(0, 229, 255, 0.15)',
+    indicator: 'rgba(0, 229, 255, 0.35)',
+    ripple: 'rgba(0, 229, 255, 0.2)',
+    glow: 'rgba(0, 229, 255, 0.4)',
+    gradientColors: ['#000000', '#00171a', '#002429'],
+  },
+  magenta: {
+    id: 'magenta',
+    name: 'Magenta',
+    displayName: 'Neon Magenta',
+    subtitle: 'Vibrant Orchid',
+    primary: '#E040FB',
+    primaryLight: '#EA80FC',
+    primaryDark: '#AA00FF',
+    cardBorder: 'rgba(224, 64, 251, 0.25)',
+    iconBg: 'rgba(224, 64, 251, 0.15)',
+    indicator: 'rgba(224, 64, 251, 0.35)',
+    ripple: 'rgba(224, 64, 251, 0.2)',
+    glow: 'rgba(224, 64, 251, 0.4)',
+    gradientColors: ['#000000', '#17041c', '#24072b'],
   },
 };
 

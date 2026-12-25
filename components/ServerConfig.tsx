@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { StyleSheet, Switch, TextInput, Pressable, ScrollView, Animated, ActivityIndicator, AppState, AppStateStatus } from 'react-native';
+import { StyleSheet, Switch, TextInput, Pressable, ScrollView, Animated, AppState, AppStateStatus } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { View, Text } from '@/components/Themed';
+import { View, Text, ActivityIndicator } from '@/components/Themed';
 import { confirmAction, showAlert } from '@/utils/platform';
 import { MaterialIcons } from '@expo/vector-icons';
 import { StorageKeys, storageService } from '@/utils/StorageService';

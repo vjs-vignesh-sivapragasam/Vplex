@@ -1,21 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  Platform,
-  Image,
-  Modal,
-  Pressable,
-  ScrollView,
-  Linking,
-  Dimensions,
-  AppState,
-  AppStateStatus,
-  Switch,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { View, Text, StyleSheet, TouchableOpacity, Platform, Image, Modal, Pressable, ScrollView, Linking, Dimensions, AppState, AppStateStatus, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Video, { VideoRef, ResizeMode } from 'react-native-video';
 import Slider from '@react-native-assets/slider';

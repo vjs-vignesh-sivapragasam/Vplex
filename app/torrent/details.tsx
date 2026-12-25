@@ -1,20 +1,6 @@
 import React, { useRef, useMemo, useState, useEffect, useCallback } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  Pressable,
-  TouchableOpacity,
-  Platform,
-  ActivityIndicator,
-  Modal,
-  FlatList,
-  Image,
-  Linking,
-  ToastAndroid,
-  Share,
-  Animated,
-} from 'react-native';
+import { ActivityIndicator } from '@/components/Themed';
+import { ScrollView, StyleSheet, useWindowDimensions, Pressable, TouchableOpacity, Platform, Modal, FlatList, Image, Linking, ToastAndroid, Share, Animated } from 'react-native';
 import { Paths, Directory, File } from 'expo-file-system';
 import { useLocalSearchParams, router, Stack } from 'expo-router';
 import { StatusBar, Text, View } from '../../components/Themed';
@@ -41,10 +27,15 @@ import { youTubeService } from '@/services/YouTubeService';
 import { DEFAULT_TRACKERS } from '@/clients/stremio';
 import { externalPlayerService } from '@/utils/ExternalPlayerService';
 import { ensureEmbeddedServerRunning } from '@/utils/StremioServerManager';
+import { getPreferredPlaybackLanguage, getPreferredPlaybackQuality, pickPreferredStreamIndex } from '@/utils/MediaPlayer';
 import { addonService, StremioStream } from '@/services/AddonService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/contexts/ThemeContext';
+import Video from 'react-native-video';
+import VLCPlayerView, { isVLCPlayerAvailable } from '@/components/vlcplayer/VLCPlayerView';
+import KSPlayerView, { isKSPlayerAvailable } from '@/components/ksplayer/KSPlayerView';
+import { findPreferredAudioTrackIndex } from '@/components/coreplayer';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function extractQualityTag(title: string): string | null {
@@ -908,8 +899,10 @@ const TorrentDetails = () => {
 
       const playableItems = allItems.filter((i) => Boolean(i.infoHash || i.magnetUrl || (i as any).url));
       if (playableItems.length > 0) {
-        const targetLang = preselectedLang || 'Tamil';
-        const best = pickLowestQualityItem(playableItems, targetLang, title);
+        const targetLang = (preselectedLang || getPreferredPlaybackLanguage() || 'tamil').toLowerCase();
+        const targetQuality = getPreferredPlaybackQuality();
+        const bestIdx = pickPreferredStreamIndex(playableItems, targetLang, targetQuality);
+        const best = playableItems[bestIdx] || pickLowestQualityItem(playableItems, targetLang, title);
         if (best) {
           await handleStream(best);
           return;
@@ -1135,8 +1128,67 @@ const TorrentDetails = () => {
     })
     : null;
 
-  // ── Navigate to player ──
-  const navigateToPlayer = (item: TorrentItem, fileIdx: number) => {
+  // ── Inline player state ──
+  const [inlinePlaying, setInlinePlaying] = useState(false);
+  const [inlineStreamUrl, setInlineStreamUrl] = useState<string | null>(null);
+  const [inlinePaused, setInlinePaused] = useState(false);
+  const [inlineBuffering, setInlineBuffering] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [inlineShowControls, setInlineShowControls] = useState(true);
+  const [inlineProgress, setInlineProgress] = useState({ currentTime: 0, duration: 0 });
+  const [inlineActiveItem, setInlineActiveItem] = useState<{ item: TorrentItem; fileIdx: number } | null>(null);
+  const inlineReqIdRef = useRef(0);
+  const inlineVideoRef = useRef<any>(null);
+
+  const formatInlineTime = (secs: number) => {
+    if (!secs || isNaN(secs) || secs < 0) return '0:00';
+    const total = Math.floor(secs);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const handleInlineSeekBy = useCallback((deltaSec: number) => {
+    const next = Math.max(0, inlineProgress.currentTime + deltaSec);
+    const clamped = inlineProgress.duration > 0 ? Math.min(inlineProgress.duration, next) : next;
+    try {
+      inlineVideoRef.current?.seek?.(clamped);
+      setInlineProgress((prev) => ({ ...prev, currentTime: clamped }));
+    } catch {}
+  }, [inlineProgress.currentTime, inlineProgress.duration]);
+
+  const handleCancelInlinePlay = useCallback(() => {
+    inlineReqIdRef.current += 1;
+    setInlinePlaying(false);
+    setInlineStreamUrl(null);
+    setInlineBuffering(false);
+    setInlineError(null);
+    setInlinePaused(false);
+    setInlineActiveItem(null);
+    setInlineProgress({ currentTime: 0, duration: 0 });
+  }, []);
+
+  const handleOpenInlineExternal = useCallback(async () => {
+    const targetUrl = inlineStreamUrl || inlineActiveItem?.item?.magnetUrl;
+    if (!targetUrl) {
+      showAlert('Unavailable', 'Stream URL is not ready yet.');
+      return;
+    }
+    setInlinePaused(true);
+    await externalPlayerService.promptPlayerSelection({
+      fileUri: targetUrl,
+      title: tmdbData?.title || cleanTitle(title),
+      poster: poster ?? tmdbData?.posterUrl ?? '',
+      onPlayInternal: () => setInlinePaused(false),
+    });
+  }, [inlineStreamUrl, inlineActiveItem, tmdbData?.title, tmdbData?.posterUrl, title, poster]);
+
+  const handleExpandInlineFullscreen = useCallback(() => {
+    if (!inlineActiveItem) return;
+    setInlinePaused(true);
+    const { item, fileIdx } = inlineActiveItem;
     const streamList = allItems.length > 0 ? allItems : [item];
     const itemIndex = streamList.findIndex(
       (i) => (i.guid && i.guid === item.guid) || (i.infoHash && i.infoHash === item.infoHash)
@@ -1164,9 +1216,61 @@ const TorrentDetails = () => {
         selectedStreamIndex: String(selectedIdx),
         title: tmdbData?.title || cleanTitle(title),
         poster: poster ?? tmdbData?.posterUrl ?? '',
+        progress: inlineProgress.duration > 0 && inlineProgress.currentTime > 0
+          ? String((inlineProgress.currentTime / inlineProgress.duration) * 100)
+          : undefined,
         allItems: JSON.stringify(allItems),
       },
     });
+  }, [inlineActiveItem, inlineProgress.currentTime, inlineProgress.duration, allItems, tmdbData?.title, tmdbData?.posterUrl, title, poster]);
+
+  // ── Start inline playback in backdrop area ──
+  const navigateToPlayer = async (item: TorrentItem, fileIdx: number) => {
+    const reqId = ++inlineReqIdRef.current;
+    setInlineActiveItem({ item, fileIdx });
+    setInlinePlaying(true);
+    setInlineStreamUrl(null);
+    setInlineBuffering(true);
+    setInlineError(null);
+    setInlinePaused(false);
+    setInlineShowControls(true);
+    setInlineProgress({ currentTime: 0, duration: 0 });
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+
+    try {
+      const directUrl = (item as any).url || (item.magnetUrl?.startsWith('http') ? item.magnetUrl : '');
+      if (directUrl && !directUrl.includes('127.0.0.1:11470')) {
+        if (reqId === inlineReqIdRef.current) setInlineStreamUrl(directUrl);
+        return;
+      }
+
+      let hash = item.infoHash;
+      if (!hash && item.magnetUrl) {
+        const match = item.magnetUrl.match(/xt=urn:btih:([a-fA-F0-9]{40}|[a-fA-F0-9]{32})/i);
+        hash = match?.[1] || '';
+      }
+      if (!hash) throw new Error('No playable stream or infoHash found for this release.');
+
+      let client = await resolveStreamingServerClient();
+      let isOnline = await client.isServerOnline(2500);
+      if (!isOnline && Platform.OS !== 'web') {
+        const started = await ensureEmbeddedServerRunning(8000);
+        client = await resolveStreamingServerClient();
+        isOnline = started || (await client.isServerOnline(2000));
+      }
+      if (!isOnline) throw new Error(`Streaming server is offline (${client.getBaseURL()}).`);
+
+      const resolvedIdx = (item as any).fileIdx !== undefined && (item as any).fileIdx >= 0
+        ? (item as any).fileIdx
+        : (fileIdx >= 0 ? fileIdx : 0);
+      const url = await client.getStreamingURL(hash, resolvedIdx, item.magnetUrl);
+      if (reqId === inlineReqIdRef.current) setInlineStreamUrl(url);
+    } catch (err: any) {
+      if (reqId === inlineReqIdRef.current) {
+        setInlineBuffering(false);
+        setInlineError(err?.message || 'Unable to start inline playback');
+      }
+    }
   };
 
   // ── Handle stream: fetch files via /create, auto-select or show picker ──
@@ -1557,38 +1661,241 @@ const TorrentDetails = () => {
       >
         <StatusBar />
 
-        {/* ── Cinematic Backdrop Banner with Back Button & Gradient Fade ── */}
+        {/* ── Cinematic Backdrop Banner / Inline Hero Player ── */}
         <View style={styles.backdropWrap}>
-          {backdropUri ? (
-            <Image
-              source={{ uri: backdropUri }}
-              style={styles.backdropImage}
-              resizeMode="cover"
-            />
+          {inlinePlaying ? (
+            <View style={[StyleSheet.absoluteFill, styles.inlineHeroBackdropContainer, { paddingTop: insets.top, paddingBottom: 18 }]}>
+              {backdropUri ? (
+                <Image
+                  source={{ uri: backdropUri }}
+                  style={[styles.backdropImage, { position: 'absolute', opacity: 0.22 }]}
+                  resizeMode="cover"
+                  blurRadius={14}
+                />
+              ) : null}
+              <LinearGradient
+                colors={['rgba(0,0,0,0.5)', 'transparent', 'rgba(0,0,0,0.85)', '#000000']}
+                locations={[0, 0.4, 0.8, 1]}
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none"
+              />
+              <View style={styles.inlineHeroShell}>
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={() => setInlineShowControls((prev) => !prev)}
+                >
+                  {inlineStreamUrl ? (
+                    Platform.OS === 'android' && isVLCPlayerAvailable() ? (
+                      <VLCPlayerView
+                        ref={inlineVideoRef}
+                        url={inlineStreamUrl}
+                        paused={inlinePaused}
+                        resizeMode="contain"
+                        style={StyleSheet.absoluteFill}
+                        onLoad={(data) => {
+                          setInlineBuffering(false);
+                          setInlineError(null);
+                          if (data?.duration) setInlineProgress((p) => ({ ...p, duration: data.duration }));
+                          if (data?.audioTracks && data.audioTracks.length > 0) {
+                            const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
+                            if (preferredIdx >= 0) inlineVideoRef.current?.selectAudioTrack?.(preferredIdx);
+                          }
+                        }}
+                        onReadyForDisplay={() => {
+                          setInlineBuffering(false);
+                          setInlineError(null);
+                        }}
+                        onBuffer={(b) => setInlineBuffering(Boolean(b?.isBuffering))}
+                        onProgress={(p) => {
+                          if (p?.currentTime !== undefined) {
+                            setInlineBuffering(false);
+                            setInlineProgress({ currentTime: p.currentTime, duration: p.duration || 0 });
+                          }
+                        }}
+                        onError={(e) => {
+                          setInlineBuffering(false);
+                          setInlineError(e?.error?.message || 'Playback error');
+                        }}
+                      />
+                    ) : Platform.OS === 'ios' && isKSPlayerAvailable() ? (
+                      <KSPlayerView
+                        ref={inlineVideoRef}
+                        url={inlineStreamUrl}
+                        paused={inlinePaused}
+                        resizeMode="contain"
+                        style={StyleSheet.absoluteFill}
+                        onLoad={(data) => {
+                          setInlineBuffering(false);
+                          setInlineError(null);
+                          if (data?.duration) setInlineProgress((p) => ({ ...p, duration: data.duration }));
+                          if (data?.audioTracks && data.audioTracks.length > 0) {
+                            const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
+                            if (preferredIdx >= 0) inlineVideoRef.current?.selectAudioTrack?.(preferredIdx);
+                          }
+                        }}
+                        onReadyForDisplay={() => {
+                          setInlineBuffering(false);
+                          setInlineError(null);
+                        }}
+                        onBuffer={(b) => setInlineBuffering(Boolean(b?.isBuffering))}
+                        onProgress={(p) => {
+                          if (p?.currentTime !== undefined) {
+                            setInlineBuffering(false);
+                            setInlineProgress({ currentTime: p.currentTime, duration: p.duration || 0 });
+                          }
+                        }}
+                        onError={(e) => {
+                          setInlineBuffering(false);
+                          setInlineError(e?.error?.message || 'Playback error');
+                        }}
+                      />
+                    ) : (
+                      <Video
+                        ref={inlineVideoRef}
+                        source={{ uri: inlineStreamUrl }}
+                        paused={inlinePaused}
+                        resizeMode="contain"
+                        style={StyleSheet.absoluteFill}
+                        onLoad={(data: any) => {
+                          setInlineBuffering(false);
+                          setInlineError(null);
+                          if (data?.duration) setInlineProgress((p) => ({ ...p, duration: data.duration }));
+                        }}
+                        onBuffer={(b: any) => setInlineBuffering(Boolean(b?.isBuffering))}
+                        onProgress={(p: any) => {
+                          if (p?.currentTime !== undefined) {
+                            setInlineBuffering(false);
+                            setInlineProgress((prev) => ({
+                              currentTime: p.currentTime,
+                              duration: p.seekableDuration || prev.duration,
+                            }));
+                          }
+                        }}
+                        onError={(e: any) => {
+                          setInlineBuffering(false);
+                          setInlineError(e?.error?.errorString || e?.error?.localizedDescription || 'Playback error');
+                        }}
+                      />
+                    )
+                  ) : null}
+
+                  {inlineBuffering && !inlineError ? (
+                    <View style={styles.inlineLoadingOverlay} pointerEvents="none">
+                      <ActivityIndicator size="large" color={theme.primary} />
+                      <Text style={styles.inlineLoadingText}>Connecting & buffering stream...</Text>
+                    </View>
+                  ) : null}
+
+                  {inlineError ? (
+                    <View style={styles.inlineErrorOverlay}>
+                      <Ionicons name="alert-circle-outline" size={32} color="#ff453a" />
+                      <Text style={styles.inlineErrorText} numberOfLines={2}>{inlineError}</Text>
+                      <View style={styles.inlineErrorActions}>
+                        <TouchableOpacity
+                          style={[styles.inlineActionChip, { backgroundColor: theme.primary }]}
+                          onPress={() => inlineActiveItem && navigateToPlayer(inlineActiveItem.item, inlineActiveItem.fileIdx)}
+                        >
+                          <Text style={styles.inlineActionChipTextDark}>Retry</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.inlineActionChip} onPress={handleOpenInlineExternal}>
+                          <Text style={styles.inlineActionChipText}>Open External</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {(inlineShowControls || inlinePaused || inlineBuffering || !!inlineError) && (
+                    <View style={styles.inlineControlsOverlay} pointerEvents="box-none">
+                      <View style={styles.inlineTopBar}>
+                        <TouchableOpacity style={styles.inlineHeroTopBtn} onPress={() => router.back()} activeOpacity={0.75}>
+                          <Ionicons name="chevron-back" size={20} color="#ffffff" />
+                        </TouchableOpacity>
+                        <View style={styles.inlineTopRight}>
+                          <TouchableOpacity style={styles.inlineHeroTopBtn} onPress={handleOpenInlineExternal} activeOpacity={0.75}>
+                            <Ionicons name="share-outline" size={19} color="#ffffff" />
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.inlineHeroTopBtn} onPress={handleCancelInlinePlay} activeOpacity={0.75}>
+                            <Ionicons name="close" size={20} color="#ffffff" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      {!inlineBuffering && !inlineError && (
+                        <View style={styles.inlineCenterRow} pointerEvents="box-none">
+                          <TouchableOpacity style={styles.inlineSkipBtn} onPress={() => handleInlineSeekBy(-10)} activeOpacity={0.75}>
+                            <Ionicons name="play-back" size={22} color="#ffffff" />
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.inlinePlayPauseBtn} onPress={() => setInlinePaused((p) => !p)} activeOpacity={0.8}>
+                            <Ionicons name={inlinePaused ? 'play' : 'pause'} size={28} color="#ffffff" style={inlinePaused ? { marginLeft: 3 } : undefined} />
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.inlineSkipBtn} onPress={() => handleInlineSeekBy(10)} activeOpacity={0.75}>
+                            <Ionicons name="play-forward" size={22} color="#ffffff" />
+                          </TouchableOpacity>
+                        </View>
+                      )}
+
+                      <View style={styles.inlineBottomBar}>
+                        <View style={styles.inlineBottomMetaRow}>
+                          <Text style={styles.inlineTimeText}>
+                            {formatInlineTime(inlineProgress.currentTime)}
+                            {inlineProgress.duration > 0 ? ` / ${formatInlineTime(inlineProgress.duration)}` : ''}
+                          </Text>
+                          <TouchableOpacity style={styles.inlineFullscreenBtn} onPress={handleExpandInlineFullscreen} activeOpacity={0.75}>
+                            <Ionicons name="expand-outline" size={18} color="#ffffff" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      <View style={styles.inlineProgressTrack} pointerEvents="none">
+                        <View
+                          style={[
+                            styles.inlineProgressFill,
+                            {
+                              backgroundColor: theme.primary,
+                              width: inlineProgress.duration > 0
+                                ? `${Math.min(100, Math.round((inlineProgress.currentTime / inlineProgress.duration) * 100))}%`
+                                : '0%',
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  )}
+                </Pressable>
+              </View>
+            </View>
           ) : (
-            <View style={[styles.backdropImage, { backgroundColor: '#101010' }]} />
+            <>
+              {backdropUri ? (
+                <Image
+                  source={{ uri: backdropUri }}
+                  style={styles.backdropImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={[styles.backdropImage, { backgroundColor: '#101010' }]} />
+              )}
+
+              <LinearGradient
+                colors={['rgba(8, 8, 10, 0.48)', 'transparent', 'rgba(8, 8, 10, 0.85)', '#08080A']}
+                locations={[0, 0.42, 0.8, 1]}
+                style={StyleSheet.absoluteFill}
+                pointerEvents="none"
+              />
+
+              {/* Circular Back Button (top left) */}
+              <TouchableOpacity
+                style={[styles.backButton, { top: Math.max(insets.top + 6, 20) }]}
+                onPress={() => router.back()}
+                activeOpacity={0.7}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="chevron-back" size={24} color="#ffffff" />
+              </TouchableOpacity>
+            </>
           )}
-
-          <LinearGradient
-            colors={['rgba(8, 8, 10, 0.48)', 'transparent', 'rgba(8, 8, 10, 0.85)', '#08080A']}
-            locations={[0, 0.42, 0.8, 1]}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
-
-          {/* Circular Back Button (top left) */}
-          <TouchableOpacity
-            style={[styles.backButton, { top: Math.max(insets.top + 6, 20) }]}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <Ionicons name="chevron-back" size={24} color="#ffffff" />
-          </TouchableOpacity>
-
-
         </View>
 
         {/* ── Movie Title (Centered & Bold) ── */}
@@ -1720,26 +2027,58 @@ const TorrentDetails = () => {
             />
           </TouchableOpacity>
 
-          {/* Center: Play Pill Button */}
-          <TouchableOpacity
-            style={[
-              styles.watchNowBtn,
-              { backgroundColor: theme.primary || '#FFFFFF' },
-              (isRetrievingInfo || Boolean(loadingItem) || isStartingPlay) && { opacity: 0.65 },
-            ]}
-            onPress={() => handleWatchNow()}
-            activeOpacity={0.85}
-            disabled={isRetrievingInfo || Boolean(loadingItem) || isStartingPlay}
-          >
-            {isRetrievingInfo || loadingItem || isStartingPlay ? (
-              <ActivityIndicator size="small" color="#09090B" style={{ marginRight: 8 }} />
-            ) : (
-              <Ionicons name="play" size={19} color="#09090B" style={{ marginRight: 8 }} />
-            )}
-            <Text style={styles.watchNowBtnText}>
-              {isRetrievingInfo ? 'Loading...' : loadingItem || isStartingPlay ? 'Starting...' : 'Play Now'}
-            </Text>
-          </TouchableOpacity>
+          {/* Center: Play Pill Button (switches to Pause/Play + Close while playing inline) */}
+          {inlinePlaying ? (
+            <>
+              <TouchableOpacity
+                style={[styles.watchNowBtn, { flex: 1, backgroundColor: theme.primary || '#FFFFFF' }]}
+                onPress={() => setInlinePaused((prev) => !prev)}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name={inlinePaused ? 'play' : 'pause'}
+                  size={19}
+                  color="#09090B"
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={styles.watchNowBtnText} numberOfLines={1}>
+                  {inlineBuffering ? 'Buffering...' : inlinePaused ? 'Play' : 'Pause'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.circularActionBtn,
+                  { backgroundColor: 'rgba(255, 59, 48, 0.16)', borderColor: 'rgba(255, 59, 48, 0.45)' },
+                ]}
+                onPress={handleCancelInlinePlay}
+                activeOpacity={0.75}
+                accessibilityLabel="Close inline player"
+              >
+                <Ionicons name="close" size={22} color="#FF3B30" />
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={[
+                styles.watchNowBtn,
+                { backgroundColor: theme.primary || '#FFFFFF' },
+                (isRetrievingInfo || Boolean(loadingItem) || isStartingPlay) && { opacity: 0.65 },
+              ]}
+              onPress={() => handleWatchNow()}
+              activeOpacity={0.85}
+              disabled={isRetrievingInfo || Boolean(loadingItem) || isStartingPlay}
+            >
+              {isRetrievingInfo || loadingItem || isStartingPlay ? (
+                <ActivityIndicator size="small" color="#09090B" style={{ marginRight: 8 }} />
+              ) : (
+                <Ionicons name="play" size={19} color="#09090B" style={{ marginRight: 8 }} />
+              )}
+              <Text style={styles.watchNowBtnText} numberOfLines={1}>
+                {isRetrievingInfo ? 'Loading...' : loadingItem || isStartingPlay ? 'Starting...' : 'Play Now'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Right: Circular Download Button */}
           <TouchableOpacity
@@ -2640,6 +2979,155 @@ const styles = StyleSheet.create({
   },
   backdropImage: {
     width: '100%',
+    height: '100%',
+  },
+  inlineHeroBackdropContainer: {
+    justifyContent: 'flex-start',
+    alignItems: 'stretch',
+  },
+  inlineHeroShell: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    maxHeight: '100%',
+    backgroundColor: '#000000',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  inlineLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+  inlineLoadingText: {
+    color: '#E5E5EA',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  inlineErrorOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.84)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    gap: 10,
+  },
+  inlineErrorText: {
+    color: '#ffffff',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  inlineErrorActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  inlineActionChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  inlineActionChipText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  inlineActionChipTextDark: {
+    color: '#000000',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inlineControlsOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    paddingTop: 10,
+  },
+  inlineTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+  },
+  inlineTopRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inlineHeroTopBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineCenterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineSkipBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlinePlayPauseBtn: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 28,
+  },
+  inlineBottomBar: {
+    paddingBottom: 8,
+  },
+  inlineBottomMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+  },
+  inlineFullscreenBtn: {
+    padding: 4,
+  },
+  inlineTimeText: {
+    color: '#ffffff',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  inlineProgressTrack: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    overflow: 'hidden',
+    zIndex: 20,
+  },
+  inlineProgressFill: {
     height: '100%',
   },
   backButton: {

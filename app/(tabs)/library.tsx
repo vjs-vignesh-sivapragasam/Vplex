@@ -1,18 +1,8 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import {
-    ScrollView,
-    TouchableOpacity,
-    Image,
-    StyleSheet,
-    RefreshControl,
-    FlatList,
-    Animated,
-    ActivityIndicator,
-    Alert,
-} from 'react-native';
+import { ScrollView, TouchableOpacity, Image, StyleSheet, RefreshControl, FlatList, Animated, Alert } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, StatusBar } from '@/components/Themed';
+import { View, Text, StatusBar, ActivityIndicator } from '@/components/Themed';
 import { StorageKeys, storageService } from '@/utils/StorageService';
 import BlurGradientBackground from '@/components/BlurGradientBackground';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -36,7 +26,7 @@ interface WatchHistoryItem {
     allItems: TorrentItem[];
 }
 
-type LibraryTab = 'All' | 'MyList' | 'Downloads' | 'YouTube' | 'History';
+type LibraryTab = 'All' | 'Movies' | 'Downloads' | 'YouTube' | 'History';
 
 const CARD_SPACING = 16;
 
@@ -348,7 +338,7 @@ const LibraryScreen: React.FC = () => {
         let title = 'Nothing Here Yet';
         let description = 'Titles you start watching will appear here so you can pick up where you left off.';
 
-        if (selectedTab === 'MyList') {
+        if (selectedTab === 'Movies') {
             iconName = 'bookmark-outline';
             title = 'Your Movie List is Empty';
             description = 'Add preferred movies and series to your list using the bookmark button on any movie poster or details page to play them directly anytime.';
@@ -523,6 +513,21 @@ const LibraryScreen: React.FC = () => {
 
     // ── Completed Downloads Section (Offline Ready) ──────────────────────────────
 
+    const handleDownloadDetails = (item: DownloadItem) => {
+        router.push({
+            pathname: '/torrent/details' as any,
+            params: {
+                guid: item.infoHash || item.id,
+                groupid: item.infoHash || item.id,
+                title: item.title,
+                infoHash: item.infoHash,
+                magnetUrl: item.streamUrl,
+                poster: item.poster,
+                type: 'movie',
+            },
+        });
+    };
+
     const renderCompletedDownloads = () => {
         if (completedDownloads.length === 0) return null;
 
@@ -531,7 +536,7 @@ const LibraryScreen: React.FC = () => {
                 <View style={styles.sectionHeader}>
                     <View style={styles.sectionTitleRow}>
                         <Ionicons name="checkmark-circle" size={20} color="#00e676" />
-                        <Text style={styles.sectionTitle}>Completed Downloads</Text>
+                        <Text style={styles.sectionTitle}>Downloaded Movies</Text>
                         <View style={[styles.countBadge, { backgroundColor: 'rgba(0, 230, 118, 0.15)' }]}>
                             <Text style={[styles.countBadgeText, { color: '#00e676' }]}>
                                 {completedDownloads.length}
@@ -548,12 +553,12 @@ const LibraryScreen: React.FC = () => {
                     contentContainerStyle={[styles.flatListContent, { gap: CARD_SPACING }]}
                     renderItem={({ item }) => {
                         return (
-                            <TouchableOpacity
-                                style={styles.posterCard}
-                                onPress={() => handleDownloadItemPress(item)}
-                                activeOpacity={0.75}
-                            >
-                                <View style={styles.posterImageWrap}>
+                            <View style={styles.downloadedMovieCard}>
+                                <TouchableOpacity
+                                    style={styles.downloadedPosterWrap}
+                                    onPress={() => handleDownloadItemPress(item)}
+                                    activeOpacity={0.8}
+                                >
                                     <Image
                                         source={{ uri: item.poster }}
                                         style={styles.posterImage}
@@ -562,54 +567,60 @@ const LibraryScreen: React.FC = () => {
 
                                     {/* Offline Ready Badge */}
                                     <View style={styles.offlineReadyBadge}>
-                                        <Ionicons name="checkmark-circle" size={12} color="#00e676" />
+                                        <Ionicons name="checkmark-circle" size={11} color="#00e676" />
                                         <Text style={styles.offlineReadyText}>Offline</Text>
                                     </View>
 
-                                    {/* Play with External App (VLC, MX, etc.) */}
-                                    <TouchableOpacity
-                                        style={styles.externalPlayerButton}
-                                        onPress={(e) => {
-                                            e.stopPropagation();
-                                            handleDownloadItemPress(item);
-                                        }}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Ionicons name="open-outline" size={12} color="#ffffff" />
-                                    </TouchableOpacity>
+                                    {/* Center Play Indicator */}
+                                    <View style={styles.downloadedPlayCenter} pointerEvents="none">
+                                        <Ionicons name="play-circle" size={34} color="rgba(255, 255, 255, 0.9)" />
+                                    </View>
+                                </TouchableOpacity>
 
-                                    {/* Export / Share Button (Save to Files / Gallery) */}
-                                    <TouchableOpacity
-                                        style={styles.exportShareButton}
-                                        onPress={(e) => {
-                                            e.stopPropagation();
-                                            handleExportDownload(item);
-                                        }}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Ionicons name="share-outline" size={12} color="#ffffff" />
-                                    </TouchableOpacity>
+                                <View style={styles.downloadedMetaWrap}>
+                                    <Text style={styles.downloadedTitle} numberOfLines={2}>
+                                        {item.title}
+                                    </Text>
+                                    <Text style={styles.downloadSizeText}>
+                                        {downloadService.formatBytes(item.totalBytes || item.downloadedBytes)}
+                                    </Text>
 
-                                    {/* Delete Button */}
-                                    <TouchableOpacity
-                                        style={styles.removeButton}
-                                        onPress={(e) => {
-                                            e.stopPropagation();
-                                            handleDeleteDownload(item);
-                                        }}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Ionicons name="trash-outline" size={12} color="#fff" />
-                                    </TouchableOpacity>
+                                    <View style={styles.downloadedActionsBar}>
+                                        <TouchableOpacity
+                                            style={[styles.downloadedActionBtn, { borderColor: theme.cardBorder || 'rgba(255,255,255,0.12)' }]}
+                                            onPress={() => handleDownloadDetails(item)}
+                                            activeOpacity={0.7}
+                                            accessibilityLabel="Movie details"
+                                        >
+                                            <Ionicons name="information-circle-outline" size={15} color={theme.primaryLight || theme.primary} />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={[styles.downloadedActionBtn, { borderColor: 'rgba(255,255,255,0.12)' }]}
+                                            onPress={() => handleDownloadItemPress(item)}
+                                            activeOpacity={0.7}
+                                            accessibilityLabel="Play in external player"
+                                        >
+                                            <Ionicons name="open-outline" size={14} color="#ffffff" />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={[styles.downloadedActionBtn, { borderColor: 'rgba(255,255,255,0.12)' }]}
+                                            onPress={() => handleExportDownload(item)}
+                                            activeOpacity={0.7}
+                                            accessibilityLabel="Share or export"
+                                        >
+                                            <Ionicons name="share-outline" size={14} color="#ffffff" />
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={[styles.downloadedActionBtn, { borderColor: 'rgba(255, 77, 77, 0.35)', backgroundColor: 'rgba(255, 77, 77, 0.12)' }]}
+                                            onPress={() => handleDeleteDownload(item)}
+                                            activeOpacity={0.7}
+                                            accessibilityLabel="Delete download"
+                                        >
+                                            <Ionicons name="trash-outline" size={14} color="#ff4d4d" />
+                                        </TouchableOpacity>
+                                    </View>
                                 </View>
-
-                                <Text style={styles.posterTitle} numberOfLines={2}>
-                                    {item.title}
-                                </Text>
-                                <Text style={styles.downloadSizeText}>
-                                    {downloadService.formatBytes(item.totalBytes || item.downloadedBytes)}
-                                </Text>
-                            </TouchableOpacity>
+                            </View>
                         );
                     }}
                 />
@@ -954,12 +965,12 @@ const LibraryScreen: React.FC = () => {
     // ── My List Section (Movies & Series) ───────────────────────────────────────
 
     const renderMyList = () => {
-        if (selectedTab === 'MyList' && myList.length === 0) {
+        if (selectedTab === 'Movies' && myList.length === 0) {
             return renderEmpty();
         }
         if (myList.length === 0) return null;
 
-        if (selectedTab === 'MyList') {
+        if (selectedTab === 'Movies') {
             // Full detailed list view when "Movies" tab is selected
             return (
                 <View style={styles.section}>
@@ -1069,7 +1080,7 @@ const LibraryScreen: React.FC = () => {
                     </View>
                     <TouchableOpacity
                         style={styles.seeAllButton}
-                        onPress={() => setSelectedTab('MyList')}
+                        onPress={() => setSelectedTab('Movies')}
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.seeAllText, { color: theme.primary }]}>See All</Text>
@@ -1152,7 +1163,7 @@ const LibraryScreen: React.FC = () => {
 
     // ── Root ──────────────────────────────────────────────────────────────────────
 
-    const showMovies = selectedTab === 'All' || selectedTab === 'MyList';
+    const showMovies = selectedTab === 'All' || selectedTab === 'Movies';
     const showDownloads = selectedTab === 'All' || selectedTab === 'Downloads';
     const showYouTube = selectedTab === 'All' || selectedTab === 'YouTube';
     const showHistory = selectedTab === 'All' || selectedTab === 'History';
@@ -1181,10 +1192,10 @@ const LibraryScreen: React.FC = () => {
                     style={styles.tabScrollView}
                     contentContainerStyle={styles.tabRow}
                 >
-                    {(['All', 'MyList', 'Downloads', 'YouTube', 'History'] as LibraryTab[]).map((tab) => {
+                    {(['All', 'Movies', 'Downloads', 'YouTube', 'History'] as LibraryTab[]).map((tab) => {
                         const isSelected = selectedTab === tab;
                         const count =
-                            tab === 'MyList'
+                            tab === 'Movies'
                                 ? myList.length
                                 : tab === 'Downloads'
                                 ? torrentDownloads.length
@@ -1197,7 +1208,7 @@ const LibraryScreen: React.FC = () => {
                         const iconName =
                             tab === 'All'
                                 ? 'grid-outline'
-                                : tab === 'MyList'
+                                : tab === 'Movies'
                                 ? 'film-outline'
                                 : tab === 'Downloads'
                                 ? 'cloud-download-outline'
@@ -1647,6 +1658,56 @@ const styles = StyleSheet.create({
         color: 'rgba(255,255,255,0.4)',
         marginTop: 2,
         paddingHorizontal: 2,
+    },
+    downloadedMovieCard: {
+        width: 132,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+    },
+    downloadedPosterWrap: {
+        width: '100%',
+        height: 170,
+        backgroundColor: '#101010',
+        position: 'relative',
+    },
+    downloadedPlayCenter: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.18)',
+    },
+    downloadedMetaWrap: {
+        padding: 8,
+        gap: 2,
+    },
+    downloadedTitle: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#ffffff',
+        lineHeight: 16,
+    },
+    downloadedActionsBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 6,
+        gap: 4,
+    },
+    downloadedActionBtn: {
+        flex: 1,
+        height: 28,
+        borderRadius: 7,
+        borderWidth: 1,
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     progressBarTrack: {
         position: 'absolute',

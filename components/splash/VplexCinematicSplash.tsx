@@ -410,6 +410,15 @@ export const VplexCinematicSplash: React.FC<VplexCinematicSplashProps> = ({
     });
   }, [masterFade]);
 
+  const skipSplash = useCallback(() => {
+    if (hasFinishedRef.current) return;
+    hasFinishedRef.current = true;
+    try {
+      Vibration.cancel();
+    } catch {}
+    onAnimationCompleteRef.current?.();
+  }, []);
+
   // Web Audio fallback
   useEffect(() => {
     if (Platform.OS === 'web' && enableSoundRef.current) {
@@ -675,14 +684,13 @@ export const VplexCinematicSplash: React.FC<VplexCinematicSplashProps> = ({
         style={styles.pressable}
         onPress={() => {
           try {
-            Vibration.cancel();
             if (Platform.OS === 'ios') {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             } else {
-              Vibration.vibrate(30);
+              Vibration.vibrate(25);
             }
           } catch {}
-          finishSplash();
+          skipSplash();
         }}
       >
         {/* Hidden, lightweight audio player for smooth synchronized cinematic sound effects */}
@@ -701,7 +709,7 @@ export const VplexCinematicSplash: React.FC<VplexCinematicSplashProps> = ({
         )}
 
         {/* 1. Deep Cinematic Dark Backdrop */}
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#08080a' }]} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#08080a' }]} pointerEvents="none" />
 
         {/* 3. Opening Golden-Amber Light Streak */}
         <Animated.View
@@ -914,6 +922,9 @@ export const VplexCinematicSplash: React.FC<VplexCinematicSplashProps> = ({
           pointerEvents="none"
         >
           <Text style={styles.byVikiText}>By VIKI</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.35)', fontSize: 10, marginTop: 6, letterSpacing: 1 }}>
+            TAP TO SKIP
+          </Text>
         </Animated.View>
       </Pressable>
     </Animated.View>

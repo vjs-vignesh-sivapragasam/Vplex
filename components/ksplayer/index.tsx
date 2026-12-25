@@ -27,10 +27,17 @@ import {
     SubtitleDisplay,       // ← was already exported, just never used here
     SubtitlePosition,
     ErrorDisplay,
-    ExtendedMediaPlayerProps
+    ExtendedMediaPlayerProps,
+    getResolutionLabel,
+    getAudioTrackLabel,
+    findPreferredAudioTrackIndex
 } from "../coreplayer";
+import { PlayerGesturesOverlay } from "../coreplayer/PlayerGesturesOverlay";
+import { ResolutionPickerModal } from "../coreplayer/ResolutionPickerModal";
+import { AudioPickerModal } from "../coreplayer/AudioPickerModal";
 import { View, Text } from "../Themed";
-import { SubtitlePickerModal } from "../coreplayer/SubtitlePickerModal";
+import { useTheme } from '@/contexts/ThemeContext';
+
 import KSPlayerView, { isKSPlayerAvailable } from './KSPlayerView';
 
 const RNResizeMode = { COVER: 'cover', CONTAIN: 'contain', STRETCH: 'stretch' };
@@ -54,8 +61,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
     onStreamChange,
     torrentBufferProgress,
     torrentBufferText,
+    torrentBufferSubText,
     torrentPeers,
-    torrentSpeed,
 }) => {
     if (!isKSPlayerAvailable()) {
         const { MediaPlayer: NativePlayer } = require('@/components/nativeplayer');
@@ -73,6 +80,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 currentStreamIndex={currentStreamIndex}
                 onStreamChange={onStreamChange}
                 torrentBufferProgress={torrentBufferProgress}
+                torrentBufferText={torrentBufferText}
+                torrentPeers={torrentPeers}
             />
         );
     }
@@ -88,8 +97,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const playerState = usePlayerState();
     const uiState = useUIState();
+    const { theme } = useTheme();
     const settings = useEnhancedPlayerSettings();
-    const [showSubtitleModal, setShowSubtitleModal] = useState(false);
     const timers = useTimers();
     const animations = usePlayerAnimations();
 
@@ -118,9 +127,16 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         (!videoUrl.startsWith('http://') && !videoUrl.startsWith('https://'))
     ) : false;
     const effectiveBufferPct = isLocalFile ? undefined : (isTorrent ? torrentBufferProgress : undefined);
-    const effectiveBufferText = isLocalFile ? undefined : (isTorrent ? torrentBufferText : undefined);
     const [selectedAudioTrack, setSelectedAudioTrack] = useState<number>(-1);
     const [selectedTextTrack, setSelectedTextTrack] = useState<number>(-1);
+    const [brightness, setBrightness] = useState<number>(1.0);
+    const [volume, setVolume] = useState<number>(1.0);
+    const [showResolutionModal, setShowResolutionModal] = useState<boolean>(false);
+    const [showAudioModal, setShowAudioModal] = useState<boolean>(false);
+    const handleGestureVolumeChange = useCallback((nextVolume: number) => {
+        setVolume(nextVolume);
+        settings.setIsMuted(nextVolume <= 0.02);
+    }, [settings]);
     // NEW: current subtitle line text from the native player
     const [currentSubtitleText, setCurrentSubtitleText] = useState<string>('');
 
@@ -225,8 +241,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         if (data.audioTracks?.length > 0) {
             setAvailableAudioTracks(data.audioTracks);
             if (selectedAudioTrack === -1) {
-                setSelectedAudioTrack(0);
-                settings.setSelectedAudioTrack(0);
+                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
+                setSelectedAudioTrack(preferredIdx);
+                settings.setSelectedAudioTrack(preferredIdx);
+                if (preferredIdx > 0) videoRef.current?.selectAudioTrack(preferredIdx);
             }
         }
 
@@ -245,8 +263,10 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
         if (data.audioTracks?.length > 0) {
             setAvailableAudioTracks(data.audioTracks);
             if (selectedAudioTrack === -1) {
-                setSelectedAudioTrack(0);
-                settings.setSelectedAudioTrack(0);
+                const preferredIdx = findPreferredAudioTrackIndex(data.audioTracks);
+                setSelectedAudioTrack(preferredIdx);
+                settings.setSelectedAudioTrack(preferredIdx);
+                if (preferredIdx > 0) videoRef.current?.selectAudioTrack(preferredIdx);
             }
         }
     }, [selectedAudioTrack, settings]);
@@ -367,11 +387,13 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
 
     const handleOverlayPress = useCallback(() => {
         if (uiState.showControls) {
+            clearTimer('hideControls');
+            isHideControlsScheduled.current = false;
             hideControls(setShowControls, controlsOpacity);
         } else {
             showControlsTemporarily();
         }
-    }, [uiState.showControls, showControlsTemporarily, controlsOpacity, setShowControls]);
+    }, [uiState.showControls, showControlsTemporarily, controlsOpacity, setShowControls, clearTimer]);
 
     const handleSliderChange = useCallback((value: number) => {
         if (!playerState.isReady || playerState.duration <= 0) return;
@@ -607,7 +629,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 isBuffering={playerState.isBuffering}
                 hasStartedPlaying={playerState.isReady}
                 bufferProgress={effectiveBufferPct}
-                bufferText={effectiveBufferText}
+                bufferText={isTorrent && !isLocalFile ? torrentBufferText : undefined}
+                bufferSubText={isTorrent && !isLocalFile ? torrentBufferSubText : undefined}
             />
 
             <WaitingLobby
@@ -615,7 +638,8 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 isBuffering={playerState.isBuffering}
                 opacity={bufferOpacity}
                 bufferProgress={effectiveBufferPct}
-                bufferText={effectiveBufferText}
+                bufferText={isTorrent && !isLocalFile ? torrentBufferText : undefined}
+                bufferSubText={isTorrent && !isLocalFile ? torrentBufferSubText : undefined}
             />
 
             {/* SUBTITLE DISPLAY – rendered over video, below controls */}
@@ -624,11 +648,18 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 position={settings.subtitlePosition}
             />
 
-            <TouchableOpacity style={styles.touchArea} activeOpacity={1} onPress={handleOverlayPress} />
+            <PlayerGesturesOverlay
+                onSingleTap={handleOverlayPress}
+                onDoubleTapSeek={skipTime}
+                brightness={brightness}
+                onBrightnessChange={setBrightness}
+                volume={settings.isMuted ? 0 : volume}
+                onVolumeChange={handleGestureVolumeChange}
+            />
 
             {uiState.showControls && (
                 <Animated.View style={[styles.controlsOverlay, { opacity: controlsOpacity }]} pointerEvents="box-none">
-                    <View style={styles.topControls}>
+                    <View style={styles.topControls} pointerEvents="box-none">
                         <TouchableOpacity style={styles.backButton} onPress={handleBack}>
                             <Ionicons name="chevron-back" size={28} color="white" />
                         </TouchableOpacity>
@@ -638,24 +669,22 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         </View>
 
                         <View style={styles.topRightControls}>
-                            {streams.length > 0 && (
-                                <MenuWrapper
-                                    style={{ zIndex: 1000 }}
-                                    ref={streamMenuRef}
-                                    title="Select Stream"
-                                    onPressAction={Platform.OS === 'web' ? handleWebAction : handleNativeAction}
-                                    actions={streamActions}
-                                    shouldOpenOnLongPress={false}
-                                    themeVariant="dark"
-                                    onOpenMenu={handleMenuOpen}
-                                    onCloseMenu={handleMenuClose}
+                            {(streams.length > 0 || availableAudioTracks.length > 0) && (
+                                <TouchableOpacity
+                                    style={styles.topControlPill}
+                                    onPress={() => {
+                                        handleMenuOpen();
+                                        setShowResolutionModal(true);
+                                    }}
                                 >
-                                    <TouchableOpacity style={styles.controlButton} onPress={() => {
-                                        if (Platform.OS === 'android') streamMenuRef.current?.show();
-                                    }}>
-                                        <MaterialIcons name="ondemand-video" size={24} color="white" />
-                                    </TouchableOpacity>
-                                </MenuWrapper>
+                                    <MaterialIcons name="hd" size={18} color={theme.primary} />
+                                    <Text style={styles.topControlPillText} numberOfLines={1}>
+                                        {[
+                                            streams.length > 0 ? getResolutionLabel(streams, currentStreamIndex) : '',
+                                            availableAudioTracks.length > 0 ? getAudioTrackLabel(availableAudioTracks, selectedAudioTrack) : '',
+                                        ].filter(Boolean).join(' • ') || 'Quality & Audio'}
+                                    </Text>
+                                </TouchableOpacity>
                             )}
 
                             <TouchableOpacity style={styles.controlButton} onPress={handleMuteToggle}>
@@ -665,36 +694,24 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                                 <MaterialIcons name={getContentFitIcon()} size={24} color="white" />
                             </TouchableOpacity>
 
-                            {availableAudioTracks.length > 0 && (
+                            {availableTextTracks.length > 0 && (
                                 <MenuWrapper
                                     style={{ zIndex: 1000 }}
-                                    title="Audio Track"
-                                    ref={audioMenuRef}
+                                    title="Subtitles"
+                                    ref={subtitleMenuRef}
                                     onPressAction={Platform.OS === 'web' ? handleWebAction : handleNativeAction}
-                                    actions={audioActions}
+                                    actions={subtitleActions}
                                     shouldOpenOnLongPress={false}
                                     themeVariant="dark"
                                     onOpenMenu={handleMenuOpen}
                                     onCloseMenu={handleMenuClose}
                                 >
                                     <TouchableOpacity style={styles.controlButton} onPress={() => {
-                                        if (Platform.OS === 'android') audioMenuRef.current?.show();
+                                        if (Platform.OS === 'android') subtitleMenuRef.current?.show();
                                     }}>
-                                        <MaterialIcons name="multitrack-audio" size={24} color="white" />
+                                        <MaterialIcons name="closed-caption" size={24} color="white" />
                                     </TouchableOpacity>
                                 </MenuWrapper>
-                            )}
-
-                            {availableTextTracks.length > 0 && (
-                                <TouchableOpacity
-                                    style={styles.controlButton}
-                                    onPress={() => {
-                                        handleMenuOpen();
-                                        setShowSubtitleModal(true);
-                                    }}
-                                >
-                                    <MaterialIcons name="closed-caption" size={24} color="white" />
-                                </TouchableOpacity>
                             )}
 
                             <MenuWrapper
@@ -726,7 +743,7 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                         onSkipForward={handleSkipForward}
                     />
 
-                    <View style={styles.bottomControls}>
+                    <View style={styles.bottomControls} pointerEvents="box-none">
                         <ProgressBar
                             currentTime={displayTime}
                             duration={playerState.duration}
@@ -742,23 +759,42 @@ export const MediaPlayer: React.FC<ExtendedMediaPlayerProps> = ({
                 </Animated.View>
             )}
 
+            {!uiState.showControls && !playerState.isReady && (
+                <TouchableOpacity
+                    style={[
+                        styles.backButton,
+                        {
+                            position: 'absolute',
+                            top: 20,
+                            left: '3%',
+                            zIndex: 120,
+                            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+                            borderRadius: 21,
+                        },
+                    ]}
+                    onPress={handleBack}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                >
+                    <Ionicons name="chevron-back" size={28} color="white" />
+                </TouchableOpacity>
+            )}
+
             <ContentFitLabel
                 show={showContentFitLabel}
                 contentFit={contentFit}
                 opacity={contentFitLabelOpacity}
             />
 
-            <SubtitlePickerModal
-                visible={showSubtitleModal}
-                textTracks={availableTextTracks}
-                selectedTrackId={selectedTextTrack}
-                onSelectTrack={handleTextTrackSelect}
-                subtitlePosition={settings.subtitlePosition}
-                onSelectPosition={handleSubtitlePositionSelect}
-                subtitleDelay={settings.subtitleDelay}
-                onSelectDelay={handleSubtitleDelaySelect}
+            <ResolutionPickerModal
+                visible={showResolutionModal}
+                streams={streams}
+                currentStreamIndex={currentStreamIndex}
+                onSelectStream={handleStreamSelect}
+                audioTracks={availableAudioTracks}
+                selectedAudioTrack={selectedAudioTrack}
+                onSelectAudioTrack={handleAudioSelect}
                 onClose={() => {
-                    setShowSubtitleModal(false);
+                    setShowResolutionModal(false);
                     handleMenuClose();
                 }}
             />
